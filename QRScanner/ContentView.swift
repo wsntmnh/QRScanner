@@ -353,6 +353,19 @@ struct ContentView: View {
                                 .background(RoundedRectangle(cornerRadius: 12).fill(Color.purple.opacity(0.9)))
                             }
                         }
+
+                        Button {
+                            confirmVINDirection(.maintenance)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "wrench.and.screwdriver.fill")
+                                Text("维护")
+                            }
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(width: 270, height: 52)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Color.teal.opacity(0.9)))
+                        }
                     }
 
                     Button {
