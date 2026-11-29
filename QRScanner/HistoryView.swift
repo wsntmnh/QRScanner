@@ -307,10 +307,6 @@ struct DataExportView: View {
     @State private var selectedDay = Date()
     @State private var format: ExportFormat = .txt
     @State private var directionFilter: DirectionFilter = .all
-    /// 车架号（VIN）前 5 位前缀筛选，"全部" 表示不按前缀过滤
-    @State private var vinPrefixFilter = "全部"
-    /// 只导出完整车架号（归类页已移除，默认导出全部记录）
-    @State private var vinOnly = false
     /// 导出内容项目（车架号/内容之外的附加项）
     @State private var fields: Set<ExportField> = [.brand, .direction, .time]
     /// 手动添加的品牌前缀
@@ -327,7 +323,7 @@ struct DataExportView: View {
 
     // MARK: 数据整理
 
-    /// 按「时间范围 + 出入库 + 车架号前缀」筛选后的记录（保持最新在前）
+    /// 按「时间范围 + 方向」筛选后的记录（保持最新在前）
     private var exportRecords: [ScanRecord] {
         let bounds = range.interval(selectedDay: selectedDay)
         let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -336,10 +332,6 @@ struct DataExportView: View {
             if let end = bounds.end, record.timestamp >= end { return false }
             if let wanted = directionFilter.direction {
                 guard record.direction == wanted else { return false }
-            }
-            if vinOnly, vinString(of: record.content) == nil { return false }
-            if vinPrefixFilter != "全部" {
-                guard let prefix = vinPrefix(of: record.content), prefix == vinPrefixFilter else { return false }
             }
             if !keyword.isEmpty {
                 // 搜索：车架号 / 扫码内容 / 品牌名 任一命中即可
@@ -444,13 +436,13 @@ struct DataExportView: View {
     }
 
     private var exportHeader: [String] {
-        var titles = [vinOnly ? "车架号" : "内容"]
+        var titles = ["内容"]
         for field in selectedFields { titles.append(field.rawValue) }
         return titles
     }
 
     private func exportRow(_ record: ScanRecord) -> [String] {
-        var values = [vinOnly ? (vinString(of: record.content) ?? "") : record.content]
+        var values = [record.content]
         for field in selectedFields {
             switch field {
             case .brand:
@@ -642,7 +634,7 @@ struct DataExportView: View {
             }
 
             Section(header: Text("导出内容项目"),
-                    footer: Text(vinOnly ? "车架号始终导出，上面勾选的是附加项目。" : "扫码内容始终导出，上面勾选的是附加项目。")) {
+                    footer: Text("扫码内容始终导出，上面勾选的是附加项目。")) {
                 ForEach(ExportField.allCases) { field in
                     Toggle(field.rawValue, isOn: Binding(
                         get: { fields.contains(field) },
@@ -688,7 +680,7 @@ struct DataExportView: View {
             }
 
             Section(header: Text("内容预览"),
-                    footer: Text("预览只显示开头部分，复制/分享时是完整数据。")) {
+                    footer: Text("预览只显示开头部分，复制时是完整数据。")) {
                 if exportText.isEmpty {
                     Text("当前筛选条件下暂无可导出的记录")
                         .font(.system(size: 14))
