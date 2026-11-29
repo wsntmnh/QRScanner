@@ -27,6 +27,7 @@ struct ScanRecord: Identifiable, Codable, Equatable {
         case outbound = "出库"
         case transfer = "移库"
         case inspection = "电检"
+        case maintenance = "维护"
 
         var id: String { rawValue }
 
@@ -36,6 +37,7 @@ struct ScanRecord: Identifiable, Codable, Equatable {
             case .outbound: return "arrow.up.to.line"
             case .transfer: return "arrow.left.arrow.right"
             case .inspection: return "bolt.fill"
+            case .maintenance: return "wrench.and.screwdriver.fill"
             }
         }
     }
