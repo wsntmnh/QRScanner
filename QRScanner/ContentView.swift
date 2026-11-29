@@ -297,74 +297,79 @@ struct ContentView: View {
                             .padding(.horizontal, 12)
                     }
 
-                    VStack(spacing: 10) {
-                        HStack(spacing: 10) {
+                    VStack(spacing: 8) {
+                        HStack(spacing: 8) {
                             Button {
                                 confirmVINDirection(.inbound)
                             } label: {
-                                HStack(spacing: 6) {
+                                HStack(spacing: 4) {
                                     Image(systemName: "arrow.down.to.line")
+                                        .font(.system(size: 13))
                                     Text("入库")
                                 }
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.system(size: 14, weight: .semibold))
                                 .foregroundColor(.white)
-                                .frame(width: 130, height: 52)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(Color.green.opacity(0.85)))
+                                .frame(width: 96, height: 42)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(Color.green.opacity(0.9)))
                             }
 
                             Button {
                                 confirmVINDirection(.outbound)
                             } label: {
-                                HStack(spacing: 6) {
+                                HStack(spacing: 4) {
                                     Image(systemName: "arrow.up.to.line")
+                                        .font(.system(size: 13))
                                     Text("出库")
                                 }
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.system(size: 14, weight: .semibold))
                                 .foregroundColor(.white)
-                                .frame(width: 130, height: 52)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(Color.orange.opacity(0.9)))
+                                .frame(width: 96, height: 42)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.9)))
                             }
-                        }
 
-                        HStack(spacing: 10) {
                             Button {
                                 confirmVINDirection(.transfer)
                             } label: {
-                                HStack(spacing: 6) {
+                                HStack(spacing: 4) {
                                     Image(systemName: "arrow.left.arrow.right")
+                                        .font(.system(size: 13))
                                     Text("移库")
                                 }
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.system(size: 14, weight: .semibold))
                                 .foregroundColor(.white)
-                                .frame(width: 130, height: 52)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(Color.blue.opacity(0.9)))
-                            }
-
-                            Button {
-                                confirmVINDirection(.inspection)
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "bolt.fill")
-                                    Text("电检")
-                                }
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundColor(.white)
-                                .frame(width: 130, height: 52)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(Color.purple.opacity(0.9)))
+                                .frame(width: 96, height: 42)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(Color.blue.opacity(0.9)))
                             }
                         }
 
-                        Button {
-                            confirmVINDirection(.maintenance)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "wrench.and.screwdriver.fill")
-                                Text("维护")
+                        HStack(spacing: 8) {
+                            Button {
+                                confirmVINDirection(.inspection)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "bolt.fill")
+                                        .font(.system(size: 13))
+                                    Text("电检")
+                                }
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(.white)
+                                .frame(width: 96, height: 42)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(Color.purple.opacity(0.9)))
                             }
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.white)
-                            .frame(width: 270, height: 52)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(Color.teal.opacity(0.9)))
+
+                            Button {
+                                confirmVINDirection(.maintenance)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "wrench.and.screwdriver.fill")
+                                        .font(.system(size: 13))
+                                    Text("维护")
+                                }
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(.white)
+                                .frame(width: 96, height: 42)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(Color.teal.opacity(0.9)))
+                            }
                         }
                     }
 
