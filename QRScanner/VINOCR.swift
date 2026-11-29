@@ -81,6 +81,18 @@ enum VINOCR {
         return results
     }
 
+    // MARK: - 实时取景用
+
+    struct Match {
+        let vin: String
+        let score: Int
+    }
+
+    /// 一段文字里最可信的车架号（实时取景每帧调用）
+    static func bestMatch(in text: String) -> Match? {
+        candidates(in: text).first.map { Match(vin: $0.vin, score: $0.score) }
+    }
+
     // MARK: - 候选车架号
 
     private struct Candidate {
