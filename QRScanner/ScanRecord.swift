@@ -100,10 +100,12 @@ struct ScanRecord: Identifiable, Codable, Equatable {
     }
     
     var typeIcon: String {
+        if symbology.contains("车架号") { return "number.square" }
         return isBarcode ? "barcode" : "qrcode"
     }
     
     var typeName: String {
+        if symbology.contains("车架号") { return "车架号" }
         return isBarcode ? "条形码" : "二维码"
     }
 }
