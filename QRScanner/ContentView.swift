@@ -467,11 +467,11 @@ struct ContentView: View {
             scannerController?.resetScan()
             return
         }
-        // 相册导入：历史里已有完全相同的内容就不再新增
+        // 相册导入：1 小时内记过完全相同的内容就不再新增（超过 1 小时允许再录入）
         if source == .photoLibrary, HistoryManager.shared.hasAnyRecord(content: normalized) {
             UIPasteboard.general.string = normalized
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
-            showError(message: "该内容已存在，未重复记录（已复制到剪贴板）")
+            showError(message: "该内容 1 小时内已记过，未重复记录（已复制到剪贴板）")
             resetScanFlag = true
             return
         }
@@ -501,7 +501,7 @@ struct ContentView: View {
                 UIPasteboard.general.string = ScanRecord.vinInText(text) ?? text
             }
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
-            showError(message: "该车架号已有\(direction?.rawValue ?? "")记录，未重复添加（已复制到剪贴板）")
+            showError(message: "该车架号 1 小时内已记过\(direction?.rawValue ?? "")，未重复添加（已复制到剪贴板）")
         }
         withAnimation { showDirectionPicker = false }
         pendingDirectionRecordID = nil
