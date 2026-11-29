@@ -270,7 +270,7 @@ enum ExportFormat: String, CaseIterable, Identifiable {
 /// 导出内容项目：车架号（或扫码内容）始终导出，这里控制额外附加哪些项目
 enum ExportField: String, CaseIterable, Identifiable {
     case brand = "品牌"
-    case direction = "入库/出库/移库/电检"
+    case direction = "入库/出库/移库/电检/维护"
     case time = "扫描时间"
 
     var id: String { rawValue }
@@ -283,6 +283,7 @@ enum DirectionFilter: String, CaseIterable, Identifiable {
     case outbound = "仅出库"
     case transfer = "仅移库"
     case inspection = "仅电检"
+    case maintenance = "仅维护"
 
     var id: String { rawValue }
 
@@ -293,6 +294,7 @@ enum DirectionFilter: String, CaseIterable, Identifiable {
         case .outbound: return .outbound
         case .transfer: return .transfer
         case .inspection: return .inspection
+        case .maintenance: return .maintenance
         }
     }
 }
@@ -400,6 +402,7 @@ struct DataExportView: View {
     private var outboundCount: Int { exportRecords.filter { $0.direction == .outbound }.count }
     private var transferCount: Int { exportRecords.filter { $0.direction == .transfer }.count }
     private var inspectionCount: Int { exportRecords.filter { $0.direction == .inspection }.count }
+    private var maintenanceCount: Int { exportRecords.filter { $0.direction == .maintenance }.count }
 
     private var userBrandKeys: [String] { userBrands.keys.sorted() }
 
@@ -587,8 +590,8 @@ struct DataExportView: View {
                 }
             }
 
-            Section(header: Text("入库 / 出库 / 移库 / 电检"),
-                    footer: Text("入库、出库、移库、电检分开记录，可分别导出，也可以一次导出全部。")) {
+            Section(header: Text("入库 / 出库 / 移库 / 电检 / 维护"),
+                    footer: Text("入库、出库、移库、电检、维护分开记录，可分别导出，也可以一次导出全部。")) {
                 Picker("选择方向", selection: $directionFilter) {
                     ForEach(DirectionFilter.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -651,11 +654,11 @@ struct DataExportView: View {
                     Spacer()
                     Text("\(exportRecords.count) 条").foregroundColor(.secondary)
                 }
-                HStack {
-                    Text("入库 / 出库 / 移库 / 电检")
-                    Spacer()
-                    Text("\(inboundCount) / \(outboundCount) / \(transferCount) / \(inspectionCount)").foregroundColor(.secondary)
-                }
+                HStack { Text("入库"); Spacer(); Text("\(inboundCount) 条").foregroundColor(.secondary) }
+                HStack { Text("出库"); Spacer(); Text("\(outboundCount) 条").foregroundColor(.secondary) }
+                HStack { Text("移库"); Spacer(); Text("\(transferCount) 条").foregroundColor(.secondary) }
+                HStack { Text("电检"); Spacer(); Text("\(inspectionCount) 条").foregroundColor(.secondary) }
+                HStack { Text("维护"); Spacer(); Text("\(maintenanceCount) 条").foregroundColor(.secondary) }
                 if !brandCounts.isEmpty {
                     ForEach(brandCounts, id: \.brand) { item in
                         HStack {
