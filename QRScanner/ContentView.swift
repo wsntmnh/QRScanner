@@ -24,6 +24,8 @@ struct ContentView: View {
 
     // 照片预览
     @State private var previewImage: UIImage?
+    @State private var showFullPhoto = false
+    @State private var fullPhotoImage: UIImage?
     @State private var showPreview = false
     @State private var isSavingPhoto = false
 
@@ -236,6 +238,14 @@ struct ContentView: View {
                 .padding(.bottom, 50)
             }
 
+            // 照片全屏查看
+            if showFullPhoto, let image = fullPhotoImage {
+                FullPhotoView(image: image) {
+                    withAnimation(.easeOut(duration: 0.15)) { showFullPhoto = false }
+                }
+                .transition(.opacity)
+            }
+
             // 复制成功遮罩
             if showSuccess {
                 VStack(spacing: 16) {
@@ -278,12 +288,31 @@ struct ContentView: View {
                 let vin = ScanRecord.vinInText(content)
                 VStack(spacing: 18) {
                     if let thumb = scanThumb {
-                        Image(uiImage: thumb)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                            .frame(width: 170, height: 120)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.25), lineWidth: 1))
+                        Button {
+                            fullPhotoImage = thumb
+                            withAnimation(.easeOut(duration: 0.18)) { showFullPhoto = true }
+                        } label: {
+                            ZStack(alignment: .bottomTrailing) {
+                                Image(uiImage: thumb)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fill)
+                                    .frame(width: 250, height: 132)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.25), lineWidth: 1))
+                                HStack(spacing: 3) {
+                                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                        .font(.system(size: 9, weight: .semibold))
+                                    Text("点击查看")
+                                        .font(.system(size: 10, weight: .medium))
+                                }
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 4)
+                                .background(Capsule().fill(Color.black.opacity(0.55)))
+                                .padding(6)
+                            }
+                        }
+                        .buttonStyle(.plain)
                     }
                     VStack(spacing: 6) {
                         Text(vin != nil ? "识别到车架号" : "识别到扫码内容")
@@ -705,6 +734,8 @@ struct ContentView: View {
         withAnimation {
             showPreview = false
             previewImage = nil
+        showFullPhoto = false
+        fullPhotoImage = nil
         }
         resetScanFlag = true
     }
@@ -1411,5 +1442,88 @@ struct ScanLine: View {
             )
             .frame(width: barWidth, height: 2)
             .shadow(color: .green.opacity(0.8), radius: 6, x: 0, y: 0)
+    }
+}
+
+
+// MARK: - 照片全屏查看
+private struct FullPhotoView: View {
+    let image: UIImage
+    let onClose: () -> Void
+
+    @State private var scale: CGFloat = 1
+    @State private var lastScale: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var lastOffset: CGSize = .zero
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.97).ignoresSafeArea()
+
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .scaleEffect(scale)
+                .offset(offset)
+                .gesture(MagnifyGesture()
+                    .onChanged { value in
+                        scale = min(max(lastScale * value.magnification, 1), 5)
+                    }
+                    .onEnded { _ in
+                        lastScale = scale
+                        if scale <= 1.01 {
+                            withAnimation(.easeOut(duration: 0.15)) { offset = .zero }
+                            lastOffset = .zero
+                        }
+                    }
+                )
+                .simultaneousGesture(DragGesture()
+                    .onChanged { value in
+                        guard scale > 1 else { return }
+                        offset = CGSize(width: lastOffset.width + value.translation.width,
+                                        height: lastOffset.height + value.translation.height)
+                    }
+                    .onEnded { _ in lastOffset = offset }
+                )
+                .onTapGesture(count: 2) {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        if scale > 1 {
+                            scale = 1
+                            offset = .zero
+                            lastOffset = .zero
+                        } else {
+                            scale = 2.5
+                        }
+                        lastScale = scale
+                    }
+                }
+
+            VStack {
+                HStack {
+                    Spacer()
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(width: 36, height: 36)
+                            .background(Circle().fill(Color.white.opacity(0.18)))
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+
+                Spacer()
+
+                Text("双指缩放 · 双击放大 · 上滑关闭")
+                    .font(.system(size: 12))
+                    .foregroundColor(.white.opacity(0.45))
+                    .padding(.bottom, 28)
+            }
+        }
+        .gesture(DragGesture(minimumDistance: 24)
+            .onEnded { value in
+                if scale <= 1.01 && value.translation.height > 90 { onClose() }
+            }
+        )
     }
 }
