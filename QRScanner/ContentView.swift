@@ -528,6 +528,28 @@ struct ContentView: View {
         .onChange(of: settings.photoQuality) { _, _ in
             scannerController?.updateSessionPreset()
         }
+        // 弹出设置 / 相册 / 全屏看图时暂停识别：避免在设置页里还在后台自动识别、自动拍照
+        .onChange(of: showSettings) { _, isOn in
+            if isOn {
+                scannerController?.pauseScanning()
+            } else {
+                scannerController?.resetScan()
+            }
+        }
+        .onChange(of: showImagePicker) { _, isOn in
+            if isOn {
+                scannerController?.pauseScanning()
+            } else {
+                scannerController?.resetScan()
+            }
+        }
+        .onChange(of: showFullPhoto) { _, isOn in
+            if isOn {
+                scannerController?.pauseScanning()
+            } else {
+                scannerController?.resetScan()
+            }
+        }
     }
 
     // MARK: - 启动自检
