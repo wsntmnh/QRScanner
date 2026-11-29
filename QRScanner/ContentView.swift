@@ -52,6 +52,7 @@ struct ContentView: View {
     @State private var scanThumb: UIImage?
     /// 只为在结果里显示照片而拍的这一张：不进预览、不保存
     @State private var captureForThumbOnly = false
+    @State private var vinOCRFromCapture = false
 
     var body: some View {
         ZStack {
@@ -188,7 +189,7 @@ struct ContentView: View {
                 }
 
                 // 「历史」已移到设置页，底部只保留相册 / 拍照 / 手电筒三个高频操作
-                HStack(spacing: 44) {
+                HStack(spacing: 22) {
                     Button(action: {
                         showImagePicker = true
                     }) {
@@ -196,6 +197,22 @@ struct ContentView: View {
                             Image(systemName: "photo.on.rectangle")
                                 .font(.system(size: 22))
                             Text("相册")
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .foregroundColor(.white)
+                        .frame(width: 60, height: 60)
+                        .background(Color.black.opacity(0.5))
+                        .clipShape(Circle())
+                    }
+
+                    Button(action: {
+                        vinOCRFromCapture = true
+                        scannerController?.capturePhoto(playSound: settings.playShutterSound, watermarkContent: nil)
+                    }) {
+                        VStack(spacing: 6) {
+                            Image(systemName: "number.square")
+                                .font(.system(size: 22))
+                            Text("车架号")
                                 .font(.system(size: 12, weight: .medium))
                         }
                         .foregroundColor(.white)
@@ -672,6 +689,11 @@ struct ContentView: View {
     // MARK: - 照片拍摄完成，显示预览
     private func handlePhotoCaptured(image: UIImage) {
         scanThumb = image
+        if vinOCRFromCapture {
+            vinOCRFromCapture = false
+            recognizeVIN(image: image, source: .camera)
+            return
+        }
         // 只为展示拍的一张：不弹预览
         if captureForThumbOnly {
             captureForThumbOnly = false
@@ -840,7 +862,7 @@ struct ContentView: View {
                         let symbology = self.visionSymbologyName(result.symbology)
                         self.handleScanResult(result: payload, symbology: symbology, source: .photoLibrary)
                     } else {
-                        self.showError(message: "未在图片中识别到二维码或条形码")
+                        self.recognizeVIN(image: image, source: .photoLibrary)
                     }
                 }
             } catch {
@@ -875,6 +897,57 @@ struct ContentView: View {
         case .i2of5: return "Interleaved 2 of 5"
         case .itf14: return "ITF14"
         default: return "未知"
+        }
+    }
+
+    // MARK: - 车架号（钢印 / 铭牌）识别
+    private func recognizeVIN(image: UIImage, source: ScanRecord.ScanSource) {
+        VINOCR.recognizeVin(in: image) { vin in
+            guard let vin else {
+                self.showError(message: source == .camera
+                               ? "没识别到车架号，靠近一点、避开反光再试"
+                               : "图片里没找到车架号，换一张正对钢印的照片")
+                self.scannerController?.resetScan()
+                return
+            }
+            self.handleVINRecognized(vin: vin, image: image, source: source)
+        }
+    }
+
+    private func handleVINRecognized(vin: String, image: UIImage?, source: ScanRecord.ScanSource) {
+        let normalized = ScanRecord.vinInText(vin) ?? vin
+        scanThumb = image
+
+        if HistoryManager.shared.hasRecentRecord(content: normalized, within: 5) {
+            UIPasteboard.general.string = normalized
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            showError(message: "刚记录过，未重复添加（已复制到剪贴板）")
+            scannerController?.resetScan()
+            return
+        }
+
+        let recordID = HistoryManager.shared.addRecord(
+            content: normalized,
+            source: source,
+            symbology: "车架号·钢印OCR",
+            direction: nil
+        )
+        UIPasteboard.general.string = normalized
+        successMessage = normalized
+        lastScanSource = source
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+
+        if source == .camera {
+            // 已经拍到照片，直接进出入库选择，不再另拍一张
+            pendingDirectionRecordID = recordID
+            pendingDirectionText = normalized
+            withAnimation { showDirectionPicker = true }
+        } else {
+            withAnimation { showSuccess = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                withAnimation { self.showSuccess = false }
+                self.resetScanFlag = true
+            }
         }
     }
 
