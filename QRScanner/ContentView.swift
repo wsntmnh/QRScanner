@@ -298,44 +298,61 @@ struct ContentView: View {
                             .padding(.horizontal, 12)
                     }
 
-                    HStack(spacing: 10) {
-                        Button {
-                            confirmVINDirection(.inbound)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "arrow.down.to.line")
-                                Text("入库")
+                    VStack(spacing: 10) {
+                        HStack(spacing: 10) {
+                            Button {
+                                confirmVINDirection(.inbound)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "arrow.down.to.line")
+                                    Text("入库")
+                                }
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(.white)
+                                .frame(width: 130, height: 52)
+                                .background(RoundedRectangle(cornerRadius: 12).fill(Color.green.opacity(0.85)))
                             }
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.white)
-                            .frame(width: 96, height: 52)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(Color.green.opacity(0.85)))
+
+                            Button {
+                                confirmVINDirection(.outbound)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "arrow.up.to.line")
+                                    Text("出库")
+                                }
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(.white)
+                                .frame(width: 130, height: 52)
+                                .background(RoundedRectangle(cornerRadius: 12).fill(Color.orange.opacity(0.9)))
+                            }
                         }
 
-                        Button {
-                            confirmVINDirection(.outbound)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "arrow.up.to.line")
-                                Text("出库")
+                        HStack(spacing: 10) {
+                            Button {
+                                confirmVINDirection(.transfer)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "arrow.left.arrow.right")
+                                    Text("移库")
+                                }
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(.white)
+                                .frame(width: 130, height: 52)
+                                .background(RoundedRectangle(cornerRadius: 12).fill(Color.blue.opacity(0.9)))
                             }
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.white)
-                            .frame(width: 96, height: 52)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(Color.orange.opacity(0.9)))
-                        }
 
-                        Button {
-                            confirmVINDirection(.transfer)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "arrow.left.arrow.right")
-                                Text("移库")
+                            Button {
+                                confirmVINDirection(.inspection)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "bolt.fill")
+                                    Text("电检")
+                                }
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(.white)
+                                .frame(width: 130, height: 52)
+                                .background(RoundedRectangle(cornerRadius: 12).fill(Color.purple.opacity(0.9)))
                             }
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.white)
-                            .frame(width: 96, height: 52)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(Color.blue.opacity(0.9)))
                         }
                     }
 
@@ -467,11 +484,11 @@ struct ContentView: View {
             scannerController?.resetScan()
             return
         }
-        // 相册导入：1 小时内记过完全相同的内容就不再新增（超过 1 小时允许再录入）
+        // 相册导入：5 分钟内记过完全相同的内容就不再新增（超过 5 分钟允许再录入）
         if source == .photoLibrary, HistoryManager.shared.hasAnyRecord(content: normalized) {
             UIPasteboard.general.string = normalized
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
-            showError(message: "该内容 1 小时内已记过，未重复记录（已复制到剪贴板）")
+            showError(message: "该内容 5 分钟内已记过，未重复记录（已复制到剪贴板）")
             resetScanFlag = true
             return
         }
@@ -501,7 +518,7 @@ struct ContentView: View {
                 UIPasteboard.general.string = ScanRecord.vinInText(text) ?? text
             }
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
-            showError(message: "该车架号 1 小时内已记过\(direction?.rawValue ?? "")，未重复添加（已复制到剪贴板）")
+            showError(message: "该车架号 5 分钟内已记过\(direction?.rawValue ?? "")，未重复添加（已复制到剪贴板）")
         }
         withAnimation { showDirectionPicker = false }
         pendingDirectionRecordID = nil
