@@ -2,7 +2,7 @@
 //  ICloudBackupManager.swift
 //  QRScanner
 //
-//  iCloud 自动备份：把全部扫描记录打成一份 JSON 快照
+//  iCloud 自动备份：把扫描记录 + 品牌前缀表打成一份 JSON 快照
 //  1) iCloud 键值存储（NSUbiquitousKeyValueStore）：开了 iCloud 能力时可在多台设备间同步
 //  2) App 沙盒 Documents/QRScanner-backup.json：随 iPhone 的 iCloud 备份一起走，不依赖应用能力
 //
@@ -13,8 +13,16 @@ import Combine
 final class ICloudBackupManager: ObservableObject {
     static let shared = ICloudBackupManager()
 
+    /// 快照结构：旧版只有记录数组，这里额外带上品牌前缀，重装后一起回来
+    struct Snapshot: Codable {
+        var records: [ScanRecord]
+        var brands: [String: String]
+        var savedAt: Date?
+    }
+
     private let kv = NSUbiquitousKeyValueStore.default
-    private let snapshotKey = "qrscanner.snapshot.v1"
+    private let snapshotKey = "qrscanner.snapshot.v2"
+    private let legacySnapshotKey = "qrscanner.snapshot.v1"
     private let dateKey = "qrscanner.snapshot.date"
     private let localFileName = "QRScanner-backup.json"
 
@@ -22,6 +30,8 @@ final class ICloudBackupManager: ObservableObject {
     @Published private(set) var lastBackupDate: Date?
     /// 云端快照里的记录条数
     @Published private(set) var cloudRecordCount: Int = 0
+    /// 云端快照里的品牌前缀个数
+    @Published private(set) var cloudBrandCount: Int = 0
     /// iCloud 是否真的可用（未登录 / 没开能力时为 false）
     @Published private(set) var cloudAvailable: Bool = false
     /// 最近一次操作结果，用于界面提示
@@ -33,7 +43,9 @@ final class ICloudBackupManager: ObservableObject {
         cloudAvailable = FileManager.default.ubiquityIdentityToken != nil
         kv.synchronize()
         lastBackupDate = (kv.object(forKey: dateKey) as? Date) ?? localBackupDate()
-        cloudRecordCount = cloudSnapshot()?.count ?? 0
+        let cached = cloudSnapshot()
+        cloudRecordCount = cached?.records.count ?? 0
+        cloudBrandCount = cached?.brands.count ?? 0
 
         NotificationCenter.default.addObserver(
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
@@ -43,13 +55,19 @@ final class ICloudBackupManager: ObservableObject {
             guard let self else { return }
             self.cloudAvailable = true
             self.lastBackupDate = (self.kv.object(forKey: self.dateKey) as? Date) ?? self.lastBackupDate
-            self.cloudRecordCount = self.cloudSnapshot()?.count ?? self.cloudRecordCount
+            if let snapshot = self.cloudSnapshot() {
+                self.cloudRecordCount = snapshot.records.count
+                self.cloudBrandCount = snapshot.brands.count
+            }
+            self.restoreBrandsIfNeeded()
         }
+
+        restoreBrandsIfNeeded()
     }
 
     // MARK: - 自动备份
 
-    /// 记录有变动时调用：延迟 3 秒合并写入，避免连扫时反复落地
+    /// 记录 / 品牌表有变动时调用：延迟 3 秒合并写入，避免连续操作反复落地
     func scheduleAutoBackup() {
         guard SettingsManager.shared.iCloudAutoBackup else { return }
         pendingWork?.cancel()
@@ -65,7 +83,9 @@ final class ICloudBackupManager: ObservableObject {
     @discardableResult
     func backupNow(showStatus: Bool = true) -> Bool {
         let records = HistoryManager.shared.records
-        guard let data = try? JSONEncoder().encode(records) else {
+        let brands = RecordStore.shared.brandMap()
+        let snapshot = Snapshot(records: records, brands: brands, savedAt: Date())
+        guard let data = try? JSONEncoder().encode(snapshot) else {
             if showStatus { statusText = "备份失败：记录编码异常" }
             return false
         }
@@ -86,42 +106,84 @@ final class ICloudBackupManager: ObservableObject {
 
         lastBackupDate = Date()
         cloudRecordCount = records.count
+        cloudBrandCount = brands.count
         cloudAvailable = kv.object(forKey: snapshotKey) != nil || FileManager.default.ubiquityIdentityToken != nil
         if showStatus {
-            statusText = localOK
-                ? "已备份 \(records.count) 条记录"
-                : "已写入 iCloud，但本地快照写入失败"
+            if localOK {
+                statusText = "已备份 \(records.count) 条记录、\(brands.count) 个品牌前缀"
+            } else {
+                statusText = "已写入 iCloud，但本地快照写入失败"
+            }
         }
         return localOK || kv.object(forKey: snapshotKey) != nil
     }
 
     // MARK: - 从 iCloud 恢复
 
-    /// 恢复并合并（内容 + 方向相同视为重复，自动跳过），返回新增条数与云端总条数
-    func restoreFromCloud() -> (added: Int, cloudTotal: Int)? {
+    /// 恢复并合并（内容 + 方向相同视为重复，自动跳过；品牌前缀只补缺不覆盖），
+    /// 返回新增记录数、云端总条数、补回的品牌个数
+    func restoreFromCloud() -> (added: Int, cloudTotal: Int, brands: Int)? {
         guard let snapshot = cloudSnapshot() else {
             statusText = "iCloud 里还没有备份"
             return nil
         }
-        let outcome = HistoryManager.shared.importRecords(snapshot)
-        statusText = "恢复完成：新增 \(outcome.added) 条，跳过重复 \(outcome.duplicates) 条"
-        return (outcome.added, snapshot.count)
+        let outcome = HistoryManager.shared.importRecords(snapshot.records)
+        let restoredBrands = mergeBrands(snapshot.brands)
+        statusText = "恢复完成：新增 \(outcome.added) 条记录、\(restoredBrands) 个品牌前缀"
+        return (outcome.added, snapshot.records.count, restoredBrands)
+    }
+
+    /// 重装 / 换机后本机品牌表为空，自动从云端快照补齐，不用手动点恢复
+    func restoreBrandsIfNeeded() {
+        guard RecordStore.shared.brandMap().isEmpty,
+              let snapshot = cloudSnapshot(),
+              !snapshot.brands.isEmpty else { return }
+        _ = mergeBrands(snapshot.brands)
     }
 
     // MARK: - 内部
 
-    private func cloudSnapshot() -> [ScanRecord]? {
-        if let data = kv.data(forKey: snapshotKey),
-           let records = try? JSONDecoder().decode([ScanRecord].self, from: data) {
-            return records
+    /// 品牌前缀只补本机缺的，不覆盖本机已有的（本机手动改过的以本机为准）
+    @discardableResult
+    private func mergeBrands(_ cloud: [String: String]) -> Int {
+        guard !cloud.isEmpty else { return 0 }
+        var local = RecordStore.shared.brandMap()
+        var added = 0
+        for (prefix, name) in cloud where local[prefix] == nil {
+            local[prefix] = name
+            added += 1
+        }
+        if added > 0 {
+            RecordStore.shared.saveBrandMap(local)
+        }
+        return added
+    }
+
+    private func cloudSnapshot() -> Snapshot? {
+        if let data = kv.data(forKey: snapshotKey), let snapshot = decode(data) {
+            return snapshot
+        }
+        // 兼容上一版快照键
+        if let data = kv.data(forKey: legacySnapshotKey), let snapshot = decode(data) {
+            return snapshot
         }
         // 本地快照兜底（同一台设备重装后也能拿回来）
         if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
             let url = dir.appendingPathComponent(localFileName)
-            if let data = try? Data(contentsOf: url),
-               let records = try? JSONDecoder().decode([ScanRecord].self, from: data) {
-                return records
+            if let data = try? Data(contentsOf: url), let snapshot = decode(data) {
+                return snapshot
             }
+        }
+        return nil
+    }
+
+    /// 新格式（记录 + 品牌表）优先，旧格式（只有记录数组）兜底
+    private func decode(_ data: Data) -> Snapshot? {
+        if let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) {
+            return snapshot
+        }
+        if let records = try? JSONDecoder().decode([ScanRecord].self, from: data) {
+            return Snapshot(records: records, brands: [:], savedAt: nil)
         }
         return nil
     }
@@ -135,12 +197,13 @@ final class ICloudBackupManager: ObservableObject {
 
     var summaryText: String {
         let n = HistoryManager.shared.records.count
+        let brands = RecordStore.shared.brandMap().count
         guard let date = lastBackupDate else {
             return n == 0 ? "暂无记录" : "尚未备份，共 \(n) 条记录"
         }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "MM-dd HH:mm"
-        return "上次备份 \(formatter.string(from: date))，本地 \(n) 条"
+        return "上次备份 \(formatter.string(from: date))，本地 \(n) 条 · \(brands) 个前缀"
     }
 }
