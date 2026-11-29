@@ -379,19 +379,6 @@ struct DataExportView: View {
         return userBrands[wmi] ?? Self.builtinBrands[wmi]
     }
 
-    /// 现有记录里的车架号前缀分布（按条数降序）
-    private var vinPrefixGroups: [(prefix: String, count: Int)] {
-        var counts: [String: Int] = [:]
-        for record in historyManager.records {
-            if let prefix = vinPrefix(of: record.content) {
-                counts[prefix, default: 0] += 1
-            }
-        }
-        return counts
-            .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
-            .map { (prefix: $0.key, count: $0.value) }
-    }
-
     /// 当前筛选结果里各品牌的条数（按条数降序，未知品牌归到「未归类」）
     private var brandCounts: [(brand: String, count: Int)] {
         var counts: [String: Int] = [:]
@@ -407,10 +394,6 @@ struct DataExportView: View {
         return counts
             .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
             .map { (brand: $0.key, count: $0.value) }
-    }
-
-    private var vinRecordCount: Int {
-        exportRecords.filter { vinString(of: $0.content) != nil }.count
     }
 
     private var inboundCount: Int { exportRecords.filter { $0.direction == .inbound }.count }
@@ -522,11 +505,22 @@ struct DataExportView: View {
     // MARK: 品牌前缀管理
 
     private func loadBrands() {
-        userBrands = UserDefaults.standard.dictionary(forKey: brandMapKey) as? [String: String] ?? [:]
+        let stored = RecordStore.shared.brandMap()
+        if !stored.isEmpty {
+            userBrands = stored
+            return
+        }
+        // 首次升级：把 UserDefaults 里的品牌表搬进 SQLite
+        let legacy = UserDefaults.standard.dictionary(forKey: brandMapKey) as? [String: String] ?? [:]
+        if !legacy.isEmpty {
+            RecordStore.shared.saveBrandMap(legacy)
+            userBrands = legacy
+            UserDefaults.standard.removeObject(forKey: brandMapKey)
+        }
     }
 
     private func persistBrands() {
-        UserDefaults.standard.set(userBrands, forKey: brandMapKey)
+        RecordStore.shared.saveBrandMap(userBrands)
     }
 
     private func addBrand() {
@@ -661,11 +655,6 @@ struct DataExportView: View {
                     Text("入库 / 出库 / 移库 / 电检")
                     Spacer()
                     Text("\(inboundCount) / \(outboundCount) / \(transferCount) / \(inspectionCount)").foregroundColor(.secondary)
-                }
-                HStack {
-                    Text("含车架号 / 前缀数")
-                    Spacer()
-                    Text("\(vinRecordCount) / \(vinPrefixGroups.count)").foregroundColor(.secondary)
                 }
                 if !brandCounts.isEmpty {
                     ForEach(brandCounts, id: \.brand) { item in
