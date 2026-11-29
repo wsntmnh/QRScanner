@@ -737,7 +737,6 @@ struct ContentView: View {
                 try handler.perform([request])
                 DispatchQueue.main.async {
                     let observations = (request.results ?? [])
-                        .compactMap { $0 as? VNBarcodeObservation }
                         .filter { $0.payloadStringValue != nil }
                     // 一张图可能有多处码（货架、包装照常见）：优先取识别框面积最大的那个，
                     // 面积相同再看置信度。相比原先直接取 results.first，能避开角落的小码和误检
