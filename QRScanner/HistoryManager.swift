@@ -42,9 +42,9 @@ class HistoryManager: ObservableObject {
         return records.contains { $0.content == content && now.timeIntervalSince($0.timestamp) < seconds }
     }
 
-    /// 相同内容 + 相同方向是否刚记过（默认 1 小时内算重复；超过 1 小时允许再录入）
+    /// 相同内容 + 相同方向是否刚记过（默认 5 分钟内算重复；超过 5 分钟允许再录入）
     func hasRecord(content: String, direction: ScanRecord.VINDirection,
-                   excluding recordID: UUID?, within seconds: TimeInterval = 3600) -> Bool {
+                   excluding recordID: UUID?, within seconds: TimeInterval = 300) -> Bool {
         let now = Date()
         return records.contains {
             $0.content == content && $0.direction == direction && $0.id != recordID
@@ -52,8 +52,8 @@ class HistoryManager: ObservableObject {
         }
     }
 
-    /// 相同内容是否刚记过（相册导入去重用，1 小时内算重复）
-    func hasAnyRecord(content: String, within seconds: TimeInterval = 3600) -> Bool {
+    /// 相同内容是否刚记过（相册导入去重用，5 分钟内算重复）
+    func hasAnyRecord(content: String, within seconds: TimeInterval = 300) -> Bool {
         let now = Date()
         return records.contains { $0.content == content && now.timeIntervalSince($0.timestamp) < seconds }
     }
