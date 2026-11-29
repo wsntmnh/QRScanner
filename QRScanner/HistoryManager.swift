@@ -11,30 +11,79 @@ import Combine
 
 class HistoryManager: ObservableObject {
     static let shared = HistoryManager()
-    private let key = "qr_scan_history"
+
+    /// 旧版存在 UserDefaults 里的键，仅用于首次迁移
+    private let legacyKey = "qr_scan_history"
 
     @Published var records: [ScanRecord] = []
+
+    private let store = RecordStore.shared
 
     private init() {
         loadRecords()
     }
 
+    // MARK: - 读取与迁移
+
+    private func loadRecords() {
+        var loaded = store.allRecords()
+
+        // 首次升级：把 UserDefaults 里的老数据搬进 SQLite，只搬一次
+        if loaded.isEmpty,
+           let legacy = UserDefaults.standard.data(forKey: legacyKey),
+           let decoded = try? JSONDecoder().decode([ScanRecord].self, from: legacy),
+           !decoded.isEmpty {
+            store.replaceAll(decoded)
+            loaded = store.allRecords()
+            UserDefaults.standard.removeObject(forKey: legacyKey)
+        }
+
+        records = loaded
+    }
+
+    /// 记录有变动后统一走这里：触发 iCloud 自动备份
+    private func didMutate() {
+        ICloudBackupManager.shared.scheduleAutoBackup()
+    }
+
+    // MARK: - 写入
+
     @discardableResult
     func addRecord(content: String, source: ScanRecord.ScanSource, symbology: String = "未知", direction: ScanRecord.VINDirection? = nil) -> UUID {
         let record = ScanRecord(content: content, source: source, symbology: symbology, direction: direction)
         records.insert(record, at: 0)
-        saveRecords()
+        store.insert(record)
+        didMutate()
         return record.id
     }
 
-    /// 拍照拍完后再选择入库/出库：回填方向到已保存的记录
+    /// 拍照拍完后再选择方向：回填到已保存的记录
     func updateDirection(recordID: UUID, direction: ScanRecord.VINDirection) {
         guard let index = records.firstIndex(where: { $0.id == recordID }) else { return }
         let old = records[index]
         records[index] = ScanRecord(id: old.id, content: old.content, timestamp: old.timestamp,
                                     source: old.source, symbology: old.symbology, direction: direction)
-        saveRecords()
+        store.updateDirection(id: recordID, direction: direction)
+        didMutate()
     }
+
+    func removeRecord(id: UUID) {
+        records.removeAll { $0.id == id }
+        store.delete(id: id)
+        didMutate()
+    }
+
+    func deleteRecord(_ record: ScanRecord) {
+        removeRecord(id: record.id)
+    }
+
+    func clearAllRecords() {
+        records.removeAll()
+        store.deleteAll()
+        didMutate()
+    }
+
+    // MARK: - 去重判定
 
     /// 刚扫过的相同内容（连拍抖动 / 相机同一码反复上报）
     func hasRecentRecord(content: String, within seconds: TimeInterval = 5) -> Bool {
@@ -58,20 +107,7 @@ class HistoryManager: ObservableObject {
         return records.contains { $0.content == content && now.timeIntervalSince($0.timestamp) < seconds }
     }
 
-    func removeRecord(id: UUID) {
-        records.removeAll { $0.id == id }
-        saveRecords()
-    }
-
-    func deleteRecord(_ record: ScanRecord) {
-        records.removeAll { $0.id == record.id }
-        saveRecords()
-    }
-
-    func clearAllRecords() {
-        records.removeAll()
-        saveRecords()
-    }
+    // MARK: - 其它
 
     func copyToClipboard(_ content: String) {
         UIPasteboard.general.string = content
@@ -88,9 +124,8 @@ class HistoryManager: ObservableObject {
         }
     }
 
-
-    /// 批量导入（来自 TXT / CSV / JSON 文件）。
-    /// 去重口径：内容 + 方向都相同才视为重复；保留文件里的原始时间。
+    /// 批量导入（来自 iCloud 备份恢复）。
+    /// 去重口径：内容 + 方向都相同才视为重复；保留原有时间。
     @discardableResult
     func importRecords(_ incoming: [ScanRecord]) -> (added: Int, duplicates: Int) {
         var added = 0
@@ -104,27 +139,12 @@ class HistoryManager: ObservableObject {
             }
             merged.append(item)
             added += 1
+            store.insert(item)
         }
         guard added > 0 else { return (0, duplicates) }
         merged.sort { $0.timestamp > $1.timestamp }
         records = merged
-        saveRecords()
+        didMutate()
         return (added, duplicates)
-    }
-
-    private func saveRecords() {
-        if let encoded = try? JSONEncoder().encode(records) {
-            UserDefaults.standard.set(encoded, forKey: key)
-        }
-        // 记录变动后自动往 iCloud 备份一份（开关在「数据」页里控制）
-        ICloudBackupManager.shared.scheduleAutoBackup()
-    }
-
-    private func loadRecords() {
-        guard let data = UserDefaults.standard.data(forKey: key),
-              let decoded = try? JSONDecoder().decode([ScanRecord].self, from: data) else {
-            return
-        }
-        records = decoded
     }
 }
