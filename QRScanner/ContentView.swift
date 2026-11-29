@@ -400,30 +400,29 @@ struct ContentView: View {
                         }
                     }
 
-                    HStack(spacing: 20) {
-                        Button {
-                            confirmVINDirection(nil)
-                        } label: {
-                            Text("跳过，不记录方向")
-                                .font(.system(size: 13))
-                                .foregroundColor(.white.opacity(0.65))
-                        }
-
-                        Button {
-                            cancelDirectionPick()
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "xmark.circle")
-                                    .font(.system(size: 12, weight: .semibold))
-                                Text("退出")
-                                    .font(.system(size: 13, weight: .medium))
-                            }
-                            .foregroundColor(Color.red.opacity(0.9))
-                        }
+                    Button {
+                        confirmVINDirection(nil)
+                    } label: {
+                        Text("跳过，不记录方向")
+                            .font(.system(size: 13))
+                            .foregroundColor(.white.opacity(0.65))
                     }
                 }
                 .padding(24)
                 .background(RoundedRectangle(cornerRadius: 18).fill(Color.black.opacity(0.85)))
+                .overlay(alignment: .topTrailing) {
+                    Button {
+                        cancelDirectionPick()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(.white.opacity(0.75))
+                            .frame(width: 28, height: 28)
+                            .background(Circle().fill(Color.white.opacity(0.12)))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(8)
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black.opacity(0.45))
                 .ignoresSafeArea()
