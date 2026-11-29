@@ -52,7 +52,6 @@ struct ContentView: View {
     @State private var scanThumb: UIImage?
     /// 只为在结果里显示照片而拍的这一张：不进预览、不保存
     @State private var captureForThumbOnly = false
-    @State private var vinOCRFromCapture = false
 
     var body: some View {
         ZStack {
@@ -95,6 +94,11 @@ struct ContentView: View {
             // 底部工具栏
             VStack {
                 Spacer()
+
+                Text("二维码 · 条形码 · 车架号钢印 自动识别")
+                    .font(.system(size: 11))
+                    .foregroundColor(.white.opacity(0.55))
+                    .padding(.bottom, 8)
 
                 // 对焦方式：自动 / 手动（手动时用滑杆控制焦距）
                 HStack(spacing: 10) {
@@ -189,7 +193,7 @@ struct ContentView: View {
                 }
 
                 // 「历史」已移到设置页，底部只保留相册 / 拍照 / 手电筒三个高频操作
-                HStack(spacing: 22) {
+                HStack(spacing: 44) {
                     Button(action: {
                         showImagePicker = true
                     }) {
@@ -197,22 +201,6 @@ struct ContentView: View {
                             Image(systemName: "photo.on.rectangle")
                                 .font(.system(size: 22))
                             Text("相册")
-                                .font(.system(size: 12, weight: .medium))
-                        }
-                        .foregroundColor(.white)
-                        .frame(width: 60, height: 60)
-                        .background(Color.black.opacity(0.5))
-                        .clipShape(Circle())
-                    }
-
-                    Button(action: {
-                        vinOCRFromCapture = true
-                        scannerController?.capturePhoto(playSound: settings.playShutterSound, watermarkContent: nil)
-                    }) {
-                        VStack(spacing: 6) {
-                            Image(systemName: "number.square")
-                                .font(.system(size: 22))
-                            Text("车架号")
                                 .font(.system(size: 12, weight: .medium))
                         }
                         .foregroundColor(.white)
@@ -689,11 +677,6 @@ struct ContentView: View {
     // MARK: - 照片拍摄完成，显示预览
     private func handlePhotoCaptured(image: UIImage) {
         scanThumb = image
-        if vinOCRFromCapture {
-            vinOCRFromCapture = false
-            recognizeVIN(image: image, source: .camera)
-            return
-        }
         // 只为展示拍的一张：不弹预览
         if captureForThumbOnly {
             captureForThumbOnly = false
