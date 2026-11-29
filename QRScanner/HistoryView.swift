@@ -524,6 +524,8 @@ struct DataExportView: View {
 
     private func persistBrands() {
         RecordStore.shared.saveBrandMap(userBrands)
+        // 品牌前缀一并进 iCloud 快照：重装 / 换机后能自动补回来
+        ICloudBackupManager.shared.scheduleAutoBackup()
     }
 
     private func addBrand() {
@@ -721,7 +723,8 @@ struct DataExportView: View {
 
                 Button {
                     if let outcome = backup.restoreFromCloud() {
-                        importMessage = "从 iCloud 恢复完成：新增 \(outcome.added) 条，云端共 \(outcome.cloudTotal) 条"
+                        loadBrands()
+                        importMessage = "从 iCloud 恢复完成：新增 \(outcome.added) 条记录、\(outcome.brands) 个品牌前缀，云端共 \(outcome.cloudTotal) 条"
                     } else {
                         importMessage = backup.statusText.isEmpty ? "iCloud 里还没有备份" : backup.statusText
                     }
