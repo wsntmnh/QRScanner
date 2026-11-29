@@ -238,14 +238,6 @@ struct ContentView: View {
                 .padding(.bottom, 50)
             }
 
-            // 照片全屏查看
-            if showFullPhoto, let image = fullPhotoImage {
-                FullPhotoView(image: image) {
-                    withAnimation(.easeOut(duration: 0.15)) { showFullPhoto = false }
-                }
-                .transition(.opacity)
-            }
-
             // 复制成功遮罩
             if showSuccess {
                 VStack(spacing: 16) {
@@ -258,12 +250,18 @@ struct ContentView: View {
                         .foregroundColor(.white)
 
                     if let thumb = scanThumb {
-                        Image(uiImage: thumb)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                            .frame(width: 150, height: 110)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.25), lineWidth: 1))
+                        Button {
+                            fullPhotoImage = thumb
+                            withAnimation(.easeOut(duration: 0.18)) { showFullPhoto = true }
+                        } label: {
+                            Image(uiImage: thumb)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .frame(width: 150, height: 110)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.25), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
                     } else if settings.autoSavePhoto && lastScanSource == .camera {
                         Text("正在拍照...")
                             .font(.system(size: 13))
@@ -463,6 +461,15 @@ struct ContentView: View {
                     onCancel: { dismissPreview() }
                 )
                 .transition(.opacity)
+            }
+
+            // 照片全屏查看：置于最顶层，任何遮罩之上
+            if showFullPhoto, let image = fullPhotoImage {
+                FullPhotoView(image: image) {
+                    withAnimation(.easeOut(duration: 0.15)) { showFullPhoto = false }
+                }
+                .transition(.opacity)
+                .zIndex(1000)
             }
         }
         .sheet(isPresented: $showImagePicker) {
