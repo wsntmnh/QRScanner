@@ -8,7 +8,6 @@
 import SwiftUI
 import Photos
 import Vision
-import UniformTypeIdentifiers
 
 struct ContentView: View {
     @StateObject private var settings = SettingsManager.shared
