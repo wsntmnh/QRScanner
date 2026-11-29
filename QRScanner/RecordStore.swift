@@ -1,0 +1,193 @@
+//
+//  RecordStore.swift
+//  QRScanner
+//
+//  SQLite 本地库：扫描记录 + 品牌前缀映射
+//  替代原来的 UserDefaults 整表读写，条数不限、写入只动一行，几千到几十万条都不卡
+//
+
+import Foundation
+import SQLite3
+
+private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+final class RecordStore {
+    static let shared = RecordStore()
+
+    private var db: OpaquePointer?
+    /// 写操作用串行队列，保证顺序（records 数组以内存为准）
+    private let queue = DispatchQueue(label: "qrscanner.recordstore", qos: .utility)
+
+    private init() {
+        openDatabase()
+    }
+
+    private func openDatabase() {
+        let fm = FileManager.default
+        guard let dir = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("QRRecords.sqlite")
+
+        guard sqlite3_open(url.path, &db) == SQLITE_OK else {
+            sqlite3_close(db)
+            db = nil
+            return
+        }
+        exec("PRAGMA journal_mode=WAL;")
+        exec("""
+        CREATE TABLE IF NOT EXISTS records(
+            id TEXT PRIMARY KEY,
+            content TEXT NOT NULL,
+            ts REAL NOT NULL,
+            source TEXT NOT NULL,
+            symbology TEXT NOT NULL,
+            direction TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_records_ts ON records(ts DESC);
+        CREATE INDEX IF NOT EXISTS idx_records_content ON records(content);
+        CREATE TABLE IF NOT EXISTS brands(
+            prefix TEXT PRIMARY KEY,
+            name TEXT NOT NULL
+        );
+        """)
+    }
+
+    private func exec(_ sql: String) {
+        guard let db else { return }
+        sqlite3_exec(db, sql, nil, nil, nil)
+    }
+
+    // MARK: - 记录
+
+    func allRecords() -> [ScanRecord] {
+        guard let db else { return [] }
+        var result: [ScanRecord] = []
+        let sql = "SELECT id, content, ts, source, symbology, direction FROM records ORDER BY ts DESC;"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let idText = sqlite3_column_text(stmt, 0),
+                  let contentText = sqlite3_column_text(stmt, 1),
+                  let sourceText = sqlite3_column_text(stmt, 3),
+                  let symbologyText = sqlite3_column_text(stmt, 4) else { continue }
+            let ts = sqlite3_column_double(stmt, 2)
+            var direction: ScanRecord.VINDirection?
+            if let raw = sqlite3_column_text(stmt, 5) {
+                direction = ScanRecord.VINDirection(rawValue: String(cString: raw))
+            }
+            result.append(ScanRecord(
+                id: UUID(uuidString: String(cString: idText)) ?? UUID(),
+                content: String(cString: contentText),
+                timestamp: Date(timeIntervalSince1970: ts),
+                source: ScanRecord.ScanSource(rawValue: String(cString: sourceText)) ?? .camera,
+                symbology: String(cString: symbologyText),
+                direction: direction
+            ))
+        }
+        return result
+    }
+
+    func insert(_ record: ScanRecord) {
+        queue.sync { self.insertSync(record) }
+    }
+
+    func insertSync(_ record: ScanRecord) {
+        guard let db else { return }
+        let sql = "INSERT OR REPLACE INTO records(id, content, ts, source, symbology, direction) VALUES(?,?,?,?,?,?);"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, record.id.uuidString, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(stmt, 2, record.content, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_double(stmt, 3, record.timestamp.timeIntervalSince1970)
+        sqlite3_bind_text(stmt, 4, record.source.rawValue, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(stmt, 5, record.symbology, -1, SQLITE_TRANSIENT)
+        if let direction = record.direction {
+            sqlite3_bind_text(stmt, 6, direction.rawValue, -1, SQLITE_TRANSIENT)
+        } else {
+            sqlite3_bind_null(stmt, 6)
+        }
+        sqlite3_step(stmt)
+    }
+
+    func updateDirection(id: UUID, direction: ScanRecord.VINDirection?) {
+        queue.sync {
+            guard let db = self.db else { return }
+            let sql = "UPDATE records SET direction = ? WHERE id = ?;"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+            defer { sqlite3_finalize(stmt) }
+            if let direction {
+                sqlite3_bind_text(stmt, 1, direction.rawValue, -1, SQLITE_TRANSIENT)
+            } else {
+                sqlite3_bind_null(stmt, 1)
+            }
+            sqlite3_bind_text(stmt, 2, id.uuidString, -1, SQLITE_TRANSIENT)
+            sqlite3_step(stmt)
+        }
+    }
+
+    func delete(id: UUID) {
+        queue.sync {
+            guard let db = self.db else { return }
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "DELETE FROM records WHERE id = ?;", -1, &stmt, nil) == SQLITE_OK else { return }
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_text(stmt, 1, id.uuidString, -1, SQLITE_TRANSIENT)
+            sqlite3_step(stmt)
+        }
+    }
+
+    func deleteAll() {
+        queue.sync { self.exec("DELETE FROM records;") }
+    }
+
+    /// 整表替换（首次从 UserDefaults 迁移、或从备份恢复时用）
+    func replaceAll(_ records: [ScanRecord]) {
+        queue.sync {
+            guard self.db != nil else { return }
+            self.exec("BEGIN;")
+            for record in records { self.insertSync(record) }
+            self.exec("COMMIT;")
+        }
+    }
+
+    func count() -> Int {
+        guard let db else { return 0 }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM records;", -1, &stmt, nil) == SQLITE_OK else { return 0 }
+        defer { sqlite3_finalize(stmt) }
+        return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
+    }
+
+    // MARK: - 品牌前缀
+
+    func brandMap() -> [String: String] {
+        guard let db else { return [:] }
+        var result: [String: String] = [:]
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT prefix, name FROM brands;", -1, &stmt, nil) == SQLITE_OK else { return [:] }
+        defer { sqlite3_finalize(stmt) }
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let p = sqlite3_column_text(stmt, 0), let n = sqlite3_column_text(stmt, 1) else { continue }
+            result[String(cString: p)] = String(cString: n)
+        }
+        return result
+    }
+
+    func saveBrandMap(_ map: [String: String]) {
+        queue.sync {
+            guard let db = self.db else { return }
+            self.exec("DELETE FROM brands;")
+            for (prefix, name) in map {
+                var stmt: OpaquePointer?
+                guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO brands(prefix, name) VALUES(?,?);", -1, &stmt, nil) == SQLITE_OK else { continue }
+                sqlite3_bind_text(stmt, 1, prefix, -1, SQLITE_TRANSIENT)
+                sqlite3_bind_text(stmt, 2, name, -1, SQLITE_TRANSIENT)
+                sqlite3_step(stmt)
+                sqlite3_finalize(stmt)
+            }
+        }
+    }
+}
