@@ -33,6 +33,16 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     private let frameQueue = DispatchQueue(label: "com.shidongliang.qrscanner.frames", qos: .userInitiated)
     private var lastVisionDate = Date.distantPast
     private let visionInterval: TimeInterval = 0.35
+    // MARK: - 车架号（钢印）自动识别
+    /// 钢印打刻字没有条码，条码通道读不出来：这里在视频帧上跑文字识别，
+    /// 命中 17 位车架号（优先校验位对得上的）就自动出结果，不用手动拍照
+    private let vinQueue = DispatchQueue(label: "com.shidongliang.qrscanner.vin", qos: .userInitiated)
+    private var lastVINDate = Date.distantPast
+    private let vinInterval: TimeInterval = 0.8
+    private var vinBusy = false
+    private var pendingVIN: String?
+    private var pendingVINCount = 0
+
 
     // MARK: - 镜头切换相关
     /// 当前生效的相机输入（切换镜头时用于移除旧输入）
@@ -645,7 +655,10 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             return
         }
 
-        guard let observations = request.results, !observations.isEmpty else { return }
+        guard let observations = request.results, !observations.isEmpty else {
+            scheduleVINRecognition(pixelBuffer: pixelBuffer)
+            return
+        }
 
         // 一维码优先，其次取置信度最高、码面面积最大的
         let candidates = observations.compactMap { obs -> (VNBarcodeObservation, String)? in
@@ -672,6 +685,102 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         let name = self.visionSymbologyName(best.0.symbology)
         DispatchQueue.main.async { [weak self] in
             self?.onScan?(best.1, name)
+        }
+    }
+
+    // MARK: - 车架号自动识别
+    private func scheduleVINRecognition(pixelBuffer: CVPixelBuffer) {
+        let now = Date()
+        if vinBusy || now.timeIntervalSince(lastVINDate) < vinInterval { return }
+        lastVINDate = now
+        vinBusy = true
+
+        var copy: CVPixelBuffer?
+        guard CVPixelBufferCreateCopy(kCFAllocatorDefault, pixelBuffer, &copy) == kCVReturnSuccess,
+              let buffer = copy else {
+            vinBusy = false
+            return
+        }
+
+        vinQueue.async { [weak self] in
+            guard let self else { return }
+            let match = self.recognizeVIN(in: buffer)
+            DispatchQueue.main.async {
+                self.vinBusy = false
+                if let match {
+                    self.handleVINMatch(match)
+                } else {
+                    self.pendingVIN = nil
+                    self.pendingVINCount = 0
+                }
+            }
+        }
+    }
+
+    /// 取景帧上跑一次文字识别，正反两种方向都试（钢印常常竖排）
+    private func recognizeVIN(in pixelBuffer: CVPixelBuffer) -> (vin: String, score: Int)? {
+        var best: (vin: String, score: Int)?
+        for orientation in [CGImagePropertyOrientation.right, .up, .left] {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = false
+            request.recognitionLanguages = ["en-US"]
+            request.regionOfInterest = CGRect(x: 0.05, y: 0.16, width: 0.9, height: 0.68)
+
+            let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: orientation, options: [:])
+            guard (try? handler.perform([request])) != nil, let results = request.results else { continue }
+
+            var joined = ""
+            for observation in results {
+                for candidate in observation.topCandidates(3) {
+                    if let match = VINOCR.bestMatch(in: candidate.string),
+                       best == nil || match.score > best!.score {
+                        best = match
+                    }
+                }
+                if let line = observation.topCandidates(1).first?.string {
+                    joined += line
+                }
+            }
+            // 反光把钢印切成两段时，单行读不全，拼接后再找一次
+            if let match = VINOCR.bestMatch(in: joined), best == nil || match.score > best!.score {
+                best = match
+            }
+        }
+        return best
+    }
+
+    private func handleVINMatch(_ match: (vin: String, score: Int)) {
+        scanLock.lock()
+        let busy = hasScanned
+        let cooling = lastScanTime.map { Date().timeIntervalSince($0) < scanCooldown } ?? false
+        scanLock.unlock()
+        if busy || cooling { return }
+
+        // 校验位对得上（score ≥ 16）直接出结果；对不上则要求连续两次读到同一个号
+        if match.score < 16 {
+            if pendingVIN == match.vin {
+                pendingVINCount += 1
+            } else {
+                pendingVIN = match.vin
+                pendingVINCount = 1
+            }
+            guard pendingVINCount >= 2 else { return }
+        }
+
+        scanLock.lock()
+        guard !hasScanned else {
+            scanLock.unlock()
+            return
+        }
+        hasScanned = true
+        lastScanTime = Date()
+        scanLock.unlock()
+
+        pendingVIN = nil
+        pendingVINCount = 0
+        DispatchQueue.main.async { [weak self] in
+            self?.onScan?(match.vin, "车架号·钢印OCR")
         }
     }
 
