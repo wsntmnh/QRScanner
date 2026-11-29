@@ -696,11 +696,28 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         vinBusy = true
 
         var copy: CVPixelBuffer?
-        guard CVPixelBufferCreateCopy(kCFAllocatorDefault, pixelBuffer, &copy) == kCVReturnSuccess,
-              let buffer = copy else {
+        let attrs: [CFString: Any] = [kCVPixelBufferIOSurfacePropertiesKey: [:]]
+        CVPixelBufferCreate(
+            kCFAllocatorDefault,
+            CVPixelBufferGetWidth(pixelBuffer),
+            CVPixelBufferGetHeight(pixelBuffer),
+            CVPixelBufferGetPixelFormatType(pixelBuffer),
+            attrs as CFDictionary,
+            &copy
+        )
+        guard let buffer = copy else {
             vinBusy = false
             return
         }
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        CVPixelBufferLockBaseAddress(buffer, [])
+        if let src = CVPixelBufferGetBaseAddress(pixelBuffer),
+           let dst = CVPixelBufferGetBaseAddress(buffer) {
+            let bytes = min(CVPixelBufferGetDataSize(pixelBuffer), CVPixelBufferGetDataSize(buffer))
+            memcpy(dst, src, bytes)
+        }
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+        CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly)
 
         vinQueue.async { [weak self] in
             guard let self else { return }
@@ -735,7 +752,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
                 for candidate in observation.topCandidates(3) {
                     if let match = VINOCR.bestMatch(in: candidate.string),
                        best == nil || match.score > best!.score {
-                        best = match
+                        best = (match.vin, match.score)
                     }
                 }
                 if let line = observation.topCandidates(1).first?.string {
@@ -744,7 +761,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             }
             // 反光把钢印切成两段时，单行读不全，拼接后再找一次
             if let match = VINOCR.bestMatch(in: joined), best == nil || match.score > best!.score {
-                best = match
+                best = (match.vin, match.score)
             }
         }
         return best
