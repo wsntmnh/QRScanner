@@ -400,12 +400,26 @@ struct ContentView: View {
                         }
                     }
 
-                    Button {
-                        confirmVINDirection(nil)
-                    } label: {
-                        Text("跳过，不记录方向")
-                            .font(.system(size: 13))
-                            .foregroundColor(.white.opacity(0.65))
+                    HStack(spacing: 20) {
+                        Button {
+                            confirmVINDirection(nil)
+                        } label: {
+                            Text("跳过，不记录方向")
+                                .font(.system(size: 13))
+                                .foregroundColor(.white.opacity(0.65))
+                        }
+
+                        Button {
+                            cancelDirectionPick()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "xmark.circle")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text("退出")
+                                    .font(.system(size: 13, weight: .medium))
+                            }
+                            .foregroundColor(Color.red.opacity(0.9))
+                        }
                     }
                 }
                 .padding(24)
@@ -634,6 +648,26 @@ struct ContentView: View {
                 resetScanFlag = true
             }
         }
+    }
+
+    // MARK: - 退出确认：丢弃本次记录，不写库
+    private func cancelDirectionPick() {
+        if let id = pendingDirectionRecordID {
+            HistoryManager.shared.removeRecord(id: id)
+        }
+        pendingDirectionRecordID = nil
+        pendingDirectionText = nil
+        pendingPhoto = nil
+        captureForThumbOnly = false
+        scanThumb = nil
+        successMessage = ""
+        withAnimation {
+            showDirectionPicker = false
+            showSuccess = false
+        }
+        scannerController?.resetScan()
+        resetScanFlag = true
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 
     // MARK: - 照片拍摄完成，显示预览
