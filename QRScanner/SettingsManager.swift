@@ -222,11 +222,6 @@ class SettingsManager: ObservableObject {
          watermarkCustomColorKey, recognizeAnyCodeKey]
     }
 
-    /// 本机是否已有用户设置过（全新安装时这些键都不存在）
-    var hasLocalSettings: Bool {
-        backupSettingKeys.contains { UserDefaults.standard.object(forKey: $0) != nil }
-    }
-
     /// 导出成「类型前缀 + 值」的字符串字典，方便塞进 JSON 快照
     func exportForBackup() -> [String: String] {
         var result: [String: String] = [:]
