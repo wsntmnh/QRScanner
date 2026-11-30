@@ -38,8 +38,18 @@ final class CloudBackupManager: ObservableObject {
         }
     }
 
-    /// 签名里带 iCloud 能力时才能跨设备同步
-    var isAvailable: Bool { FileManager.default.ubiquityIdentityToken != nil }
+    /// 签名里是否带 iCloud 键值存储能力。
+    /// 注意：不能用 ubiquityIdentityToken 判断——它要求 iCloud Drive 容器，
+    /// 只开了 KVS 的包会一直是 nil，会把"能用"误判成"没权限"。
+    private var hasKVSEntitlement: Bool {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url) else { return false }
+        let text = String(decoding: data, as: UTF8.self)
+        return text.contains("ubiquity-kvstore-identifier")
+    }
+
+    /// 签名里带 iCloud 键值存储能力时才能跨设备同步
+    var isAvailable: Bool { hasKVSEntitlement }
 
     var lastBackupText: String? {
         guard let lastBackup else { return nil }
