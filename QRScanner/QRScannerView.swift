@@ -25,8 +25,9 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     private let scanCooldown: TimeInterval = 1.5
     private var device: AVCaptureDevice?
     private var pendingWatermarkContent: String?
-    /// 最近一张照片的原始图（未加水印）：选完入库/出库后用它重绘水印
-    private(set) var lastProcessedImage: UIImage?
+    /// 最近一张照片的原始图（未加水印，JPEG 压缩保存）：选完入库/出库后用它重绘水印。
+    /// 存 Data 而不是 UIImage，是为了避免同时常驻两张全分辨率位图（大图容易触发内存告警被系统杀掉）
+    private(set) var lastProcessedJPEG: Data?
     /// 用户当前想要的手电筒状态（用于停工/换镜头/拍照后把状态与 UI 对齐）
     private var desiredTorchOn = false
 
@@ -138,10 +139,24 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         NotificationCenter.default.removeObserver(self)
     }
 
-    @objc private func appDidEnterBackground() {
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            self?.captureSession?.stopRunning()
+    /// 所有 startRunning / stopRunning 都走 sessionQueue：
+    /// AVFoundation 不允许在多个线程上同时启停同一个 Session，否则可能直接崩溃
+    private func startSessionIfNeeded() {
+        sessionQueue.async { [weak self] in
+            guard let self, let session = self.captureSession, !session.isRunning else { return }
+            session.startRunning()
         }
+    }
+
+    private func stopSessionIfNeeded() {
+        sessionQueue.async { [weak self] in
+            guard let self, let session = self.captureSession, session.isRunning else { return }
+            session.stopRunning()
+        }
+    }
+
+    @objc private func appDidEnterBackground() {
+        stopSessionIfNeeded()
         setTorch(on: false)
     }
 
@@ -151,9 +166,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         scanLock.unlock()
 
         if shouldStart {
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                self?.captureSession?.startRunning()
-            }
+            startSessionIfNeeded()
         }
     }
 
@@ -162,12 +175,13 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         scanLock.lock()
         hasScanned = false
         scanLock.unlock()
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            if self?.captureSession?.isRunning == false {
-                self?.captureSession?.startRunning()
+        sessionQueue.async { [weak self] in
+            guard let self, let session = self.captureSession else { return }
+            if !session.isRunning {
+                session.startRunning()
                 // Session 重启会把灯关掉，用户此前开着灯则补回来
-                if self?.desiredTorchOn == true {
-                    self?.setTorch(on: true)
+                if self.desiredTorchOn {
+                    self.setTorch(on: true)
                 }
             }
         }
@@ -188,20 +202,14 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         if desiredTorchOn {
             setTorch(on: false)
         }
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            self?.captureSession?.stopRunning()
-        }
+        stopSessionIfNeeded()
     }
 
     func resetScan() {
         scanLock.lock()
         hasScanned = false
         scanLock.unlock()
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            if self?.captureSession?.isRunning == false {
-                self?.captureSession?.startRunning()
-            }
-        }
+        startSessionIfNeeded()
     }
 
     func updateSessionPreset() {
@@ -210,7 +218,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         guard session.sessionPreset != newPreset else { return }
         guard session.canSetSessionPreset(newPreset) else { return }
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        sessionQueue.async { [weak self] in
             session.stopRunning()
             session.beginConfiguration()
             session.sessionPreset = newPreset
@@ -238,7 +246,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             if captureSession == nil {
                 setupCamera()
             } else if let session = captureSession, !session.isRunning {
-                DispatchQueue.global(qos: .userInitiated).async { session.startRunning() }
+                startSessionIfNeeded()
             }
         default:
             checkPermission()
@@ -923,7 +931,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
         // 按“照片清晰度”档位缩放 + 锐化：保持原始宽高比，不再把画面硬拉伸成固定尺寸
         let processedImage = SettingsManager.shared.processPhoto(image)
-        lastProcessedImage = processedImage
+        lastProcessedJPEG = processedImage.jpegData(compressionQuality: 0.94)
 
         let watermarkedImage = watermarked(processedImage, content: pendingWatermarkContent, direction: nil)
 
