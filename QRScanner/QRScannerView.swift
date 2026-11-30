@@ -13,6 +13,8 @@ import Vision
 class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate, AVCapturePhotoCaptureDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
     static let torchStateDidChangeNotification = Notification.Name("QRScannerViewController.torchStateDidChange")
     var onScan: ((String, String) -> Void)?
+    /// 识别范围：true = 任何二维码/条形码都识别；false = 只识别 L 开头的 17 位车架号
+    var recognizeAnyCode = true
     var onPhotoCaptured: ((UIImage) -> Void)?
     var onPhotoCaptureFailed: ((String) -> Void)?
     private var captureSession: AVCaptureSession?
@@ -666,12 +668,17 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             if obs.confidence < 0.3 { return nil }
             return (obs, value)
         }
-        guard let best = candidates.sorted(by: { a, b in
+        let allowed = candidates.filter { self.passesRecognitionFilter($0.1) }
+        guard let best = allowed.sorted(by: { a, b in
             let a1D = self.isOneDimensional(a.0.symbology)
             let b1D = self.isOneDimensional(b.0.symbology)
             if a1D != b1D { return a1D }
             return a.0.boundingBox.width * a.0.boundingBox.height > b.0.boundingBox.width * b.0.boundingBox.height
-        }).first else { return }
+        }).first else {
+            // 画面里的码被识别规则挡掉了，继续找车架号钢印
+            scheduleVINRecognition(pixelBuffer: pixelBuffer)
+            return
+        }
 
         scanLock.lock()
         if hasScanned {
@@ -686,6 +693,13 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         DispatchQueue.main.async { [weak self] in
             self?.onScan?(best.1, name)
         }
+    }
+
+    /// 识别范围过滤：开关关闭时只放行 L 开头的 17 位车架号（L 是国产车 VIN 的 WMI 首位）
+    private func passesRecognitionFilter(_ text: String) -> Bool {
+        if recognizeAnyCode { return true }
+        guard let vin = ScanRecord.vinInText(text) else { return false }
+        return vin.hasPrefix("L")
     }
 
     // MARK: - 车架号自动识别
@@ -768,6 +782,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     private func handleVINMatch(_ match: (vin: String, score: Int)) {
+        // 只认 L 开头的车架号时，其他 VIN 静默忽略
+        if !recognizeAnyCode && !match.vin.hasPrefix("L") { return }
         scanLock.lock()
         let busy = hasScanned
         let cooling = lastScanTime.map { Date().timeIntervalSince($0) < scanCooldown } ?? false
@@ -847,6 +863,9 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
         guard let object = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
               let value = object.stringValue else { return }
+
+        // 识别范围不符：当作没有识别到，不锁定、不回调
+        guard passesRecognitionFilter(value) else { return }
 
         hasScanned = true
         lastScanTime = Date()
