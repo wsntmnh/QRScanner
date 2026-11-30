@@ -1068,6 +1068,8 @@ struct SettingsView: View {
     @ObservedObject private var settings = SettingsManager.shared
     @State private var showHistory = false
     @ObservedObject private var historyManager = HistoryManager.shared
+    @State private var showBackupAlert = false
+    @State private var backupMessage = ""
 
     var body: some View {
         NavigationView {
@@ -1240,6 +1242,29 @@ struct SettingsView: View {
                             Spacer()
                         }
                     }
+
+                    Button {
+                        backupMessage = "正在备份…"
+                        showBackupAlert = true
+                        ICloudBackupManager.shared.manualBackup { result in
+                            backupMessage = result.message
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "icloud.and.arrow.up")
+                                .foregroundColor(.blue)
+                                .frame(width: 28)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("手动备份到 iCloud")
+                                    .font(.system(size: 16))
+                                    .foregroundColor(.primary)
+                                Text("记录、品牌前缀与设置一起备份")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                        }
+                    }
                 }
 
                 Section(header: Text("关于")) {
@@ -1288,6 +1313,11 @@ struct SettingsView: View {
             // 历史记录从设置页进入（设置本身是 sheet，这里再叠一层 sheet）
             .sheet(isPresented: $showHistory) {
                 HistoryView()
+            }
+            .alert("备份结果", isPresented: $showBackupAlert) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(backupMessage)
             }
         }
     }
