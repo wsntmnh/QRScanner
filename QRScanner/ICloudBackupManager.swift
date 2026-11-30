@@ -65,12 +65,13 @@ final class ICloudBackupManager: ObservableObject {
                 self.cloudBrandCount = snapshot.brands.count
                 self.cloudSettingCount = snapshot.settings?.count ?? 0
             }
-            self.restoreBrandsIfNeeded()
-            self.restoreSettingsIfNeeded()
+            // 云端有变化：异步补齐，不在这里同步碰设置（避免初始化递归）
+            DispatchQueue.main.async { [weak self] in
+                self?.startupRestore()
+            }
         }
-
-        restoreBrandsIfNeeded()
-        restoreSettingsIfNeeded()
+        // 注意：初始化阶段不做恢复。备份管理器首次创建可能发生在「设置」的 didSet 里，
+        // 此时同步去写设置会反过来再次访问本单例，形成死锁（表现为一启动就闪退）
     }
 
     // MARK: - 自动备份
@@ -150,6 +151,12 @@ final class ICloudBackupManager: ObservableObject {
               let snapshot = cloudSnapshot(),
               !snapshot.brands.isEmpty else { return }
         _ = mergeBrands(snapshot.brands)
+    }
+
+    /// 启动后（界面已就绪）调用：补齐本机缺失的品牌前缀与设置项
+    func startupRestore() {
+        restoreBrandsIfNeeded()
+        restoreSettingsIfNeeded()
     }
 
     /// 全新安装时本机没有任何设置，自动把云端的设置恢复回来
