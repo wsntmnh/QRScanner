@@ -528,6 +528,9 @@ struct ContentView: View {
         .onChange(of: settings.photoQuality) { _, _ in
             scannerController?.updateSessionPreset()
         }
+        .onChange(of: settings.recognizeAnyCode) { _, any in
+            scannerController?.recognizeAnyCode = any
+        }
         // 弹出设置 / 相册 / 全屏看图时暂停识别：避免在设置页里还在后台自动识别、自动拍照
         .onChange(of: showSettings) { _, isOn in
             if isOn {
@@ -1051,6 +1054,24 @@ struct SettingsView: View {
     var body: some View {
         NavigationView {
             List {
+                Section(header: Text("识别规则"),
+                        footer: Text("开启：任何二维码、条形码都识别。关闭：只识别以 L 开头的 17 位车架号（钢印 OCR 或二维码内容），其他码静默忽略，不会误弹结果、也不会自动拍照。")) {
+                    Toggle(isOn: $settings.recognizeAnyCode) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "qrcode.viewfinder")
+                                .foregroundColor(.green)
+                                .frame(width: 28)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("识别任意二维码")
+                                    .font(.system(size: 16))
+                                Text("关闭后只认 L 开头的车架号")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                }
+
                 Section(header: Text("拍照设置")) {
                     Toggle(isOn: $settings.autoSavePhoto) {
                         HStack(spacing: 12) {
@@ -1506,6 +1527,7 @@ struct ScannerWrapperView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: QRScannerViewController, context: Context) {
+        uiViewController.recognizeAnyCode = SettingsManager.shared.recognizeAnyCode
         uiViewController.onScan = onScan
         uiViewController.onPhotoCaptured = onPhotoCaptured
         uiViewController.onPhotoCaptureFailed = onPhotoCaptureFailed
