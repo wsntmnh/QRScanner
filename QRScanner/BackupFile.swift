@@ -56,6 +56,15 @@ final class BackupFileManager {
         return (outcome.added, brands, settings, snapshot.records.count)
     }
 
+    // MARK: - 供 iCloud 备份复用
+
+    func decodeSnapshot(_ data: Data) -> Snapshot? { decode(data) }
+
+    @discardableResult
+    func applyExtras(brands: [String: String], settings: [String: String]?) -> (brands: Int, settings: Int) {
+        (mergeBrands(brands), restoreSettings(settings))
+    }
+
     // MARK: - 内部
 
     private func decode(_ data: Data) -> Snapshot? {
