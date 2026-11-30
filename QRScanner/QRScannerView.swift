@@ -266,7 +266,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// （拖动过程中用，避免频繁切换设备卡顿），松手时再传 true 跨镜头切换。
     func setZoom(_ target: CGFloat, switchLens: Bool = true) {
         guard let currentDevice = device else { return }
-        let desired = min(max(target, 0.5), 12)
+        let desired = min(max(target, 0.5), 30)
         let baseZoom = lensZoom(for: currentDevice)
 
         if switchLens, let lens = lensFor(absolute: desired), lens.device != currentDevice {
@@ -509,7 +509,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     private func applyZoom(_ factor: CGFloat, on device: AVCaptureDevice, smooth: Bool = false) {
         do {
             try device.lockForConfiguration()
-            let maxZoom = min(device.activeFormat.videoMaxZoomFactor, 12)
+            let maxZoom = min(device.activeFormat.videoMaxZoomFactor, 30)
             let minZoom = device.minAvailableVideoZoomFactor
             let target = min(max(factor, minZoom), maxZoom)
             if smooth {
