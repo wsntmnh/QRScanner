@@ -550,7 +550,7 @@ struct ContentView: View {
     }
 
     // MARK: - 取景框
-    /// 取景框：宽度约为屏宽 78%，高宽比 0.77（略高，纵向取景更从容），
+    /// 取景框：宽度约为屏宽 78%，高宽比 0.875（和系统相机取景框观感一致），
     /// 垂直位置在顶部按钮之下、底部按钮之上自动居中偏上，间距随屏幕自适应。
     private func scanRegionRect(in size: CGSize) -> CGRect {
         let w = size.width
@@ -558,14 +558,14 @@ struct ContentView: View {
         guard w > 1, h > 1 else { return .zero }
 
         let topLimit = max(h * 0.10, 84)
-        let bottomLimit = h - 226
+        let bottomLimit = h - 236
         let avail = max(bottomLimit - topLimit, 160)
 
         var boxW = min(w * 0.78, 560)
-        var boxH = boxW / 0.77
+        var boxH = boxW / 0.875
         if boxH > avail {
             boxH = avail
-            boxW = boxH * 0.77
+            boxW = boxH * 0.875
         }
         let y = topLimit + max((avail - boxH) * 0.18, 0)
         return CGRect(x: (w - boxW) / 2, y: y, width: boxW, height: boxH)
