@@ -85,7 +85,7 @@ struct ContentView: View {
                 let rect = scanRegionRect(in: geo.size)
                 ZStack(alignment: .topLeading) {
                     // 框外做磨砂玻璃：只有取景框内保持通透
-                    ScanGlassScrim(region: rect)
+                    ScanGlassScrim(region: rect, transparency: settings.scanGlassTransparency)
                     ScanFrameOverlay(region: rect)
                     ScanLineOverlay(region: rect, screenWidth: geo.size.width)
                 }
@@ -1636,6 +1636,7 @@ struct SettingsView: View {
                         headerCard
                         appearanceSection
                         ruleSection
+                        scannerLookSection
                         cameraSection
                         watermarkSection
                         recordSection
@@ -1765,6 +1766,37 @@ struct SettingsView: View {
                 subtitle: settings.recognizeAnyCode ? "二维码、条形码都识别" : "仅识别 L 开头 17 位车架号",
                 isOn: $settings.recognizeAnyCode
             )
+        }
+    }
+
+    // MARK: 扫描界面外观
+    private var scannerLookSection: some View {
+        GlassSection(
+            title: "扫描界面",
+            footer: "只影响取景框外那层玻璃的浓淡；取景框内的画面始终清晰，识别范围不受影响。"
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("框外玻璃透明度")
+                        .font(.system(size: 16.5, weight: .regular))
+                        .foregroundStyle(GlassTone.title(dark))
+                    Spacer()
+                    Text("\(Int((settings.scanGlassTransparency * 100).rounded()))%")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(GlassTone.subtitle(dark))
+                        .monospacedDigit()
+                }
+                Slider(value: $settings.scanGlassTransparency, in: 0...1, step: 0.05)
+                    .tint(GlassTone.accent(dark))
+                HStack {
+                    Text("浓（默认）")
+                    Spacer()
+                    Text("完全透明")
+                }
+                .font(.system(size: 11))
+                .foregroundStyle(GlassTone.footnote(dark))
+            }
+            .padding(.vertical, 12)
         }
     }
 
@@ -2372,17 +2404,29 @@ struct ScanLineOverlay: View {
 // MARK: - 框外磨砂玻璃
 struct ScanGlassScrim: View {
     var region: CGRect
+    /// 0 = 最浓（默认），1 = 完全透明
+    var transparency: Double = 0.4
+
+    /// 把透明度换算成强度系数：默认 0.4 对应原来的观感
+    private var strength: Double {
+        min(max((1 - transparency) / 0.6, 0), 1.7)
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             // 毛玻璃材质：只保留框外的部分
             Rectangle()
                 .fill(.ultraThinMaterial)
+                .opacity(min(strength, 1))
                 .mask(ScanHole(region: region).fill(style: FillStyle(eoFill: true)))
 
             // 再压一层暗色，让框内明显更亮，和系统相机的取景框观感一致
             LinearGradient(
-                colors: [Color.black.opacity(0.42), Color.black.opacity(0.22), Color.black.opacity(0.46)],
+                colors: [
+                    Color.black.opacity(min(0.42 * strength, 0.9)),
+                    Color.black.opacity(min(0.22 * strength, 0.9)),
+                    Color.black.opacity(min(0.46 * strength, 0.9))
+                ],
                 startPoint: .top,
                 endPoint: .bottom
             )
