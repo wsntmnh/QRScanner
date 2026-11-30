@@ -24,6 +24,7 @@ class SettingsManager: ObservableObject {
     private let watermarkFontScaleKey = "watermark_font_scale"
     private let watermarkCustomColorKey = "watermark_custom_color_hex"
     private let iCloudAutoBackupKey = "icloud_auto_backup_enabled"
+    private let recognizeAnyCodeKey = "recognize_any_code"
     
     // MARK: 水印文字颜色选项
     enum WatermarkColor: String, CaseIterable, Identifiable {
@@ -163,6 +164,13 @@ class SettingsManager: ObservableObject {
         }
     }
 
+    /// 识别范围：开 = 任何二维码/条形码都识别；关 = 只识别 L 开头的 17 位车架号
+    @Published var recognizeAnyCode: Bool {
+        didSet {
+            UserDefaults.standard.set(recognizeAnyCode, forKey: recognizeAnyCodeKey)
+        }
+    }
+
     @Published var playShutterSound: Bool {
         didSet {
             UserDefaults.standard.set(playShutterSound, forKey: playShutterSoundKey)
@@ -230,6 +238,7 @@ class SettingsManager: ObservableObject {
         self.autoSavePhoto = UserDefaults.standard.bool(forKey: autoSavePhotoKey)
         self.playShutterSound = UserDefaults.standard.object(forKey: playShutterSoundKey) as? Bool ?? true
         self.iCloudAutoBackup = UserDefaults.standard.object(forKey: iCloudAutoBackupKey) as? Bool ?? true
+        self.recognizeAnyCode = UserDefaults.standard.object(forKey: recognizeAnyCodeKey) as? Bool ?? true
         
         let savedQuality = UserDefaults.standard.string(forKey: photoQualityKey)
         self.photoQuality = PhotoQuality.allCases.first { $0.rawValue == savedQuality } ?? .photo
