@@ -1,7 +1,7 @@
-name: Build unsigned IPA
+name: Build IPA (signed ad-hoc if secrets present)
 
-# 在没有本地 Xcode 的机器上，用 GitHub 的 macOS 构建机产出未签名 IPA，
-# 再交给 Sideloadly / AltStore 用 Apple ID 自签安装。
+# 有签名证书时产出真签名 IPA（可直装 UDID 内的设备）；
+# 没有证书时回落为未签名 IPA，交给 Sideloadly / AltStore 自签。
 on:
   workflow_dispatch:
   push:
@@ -11,7 +11,13 @@ on:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 40
+    env:
+      SIGNING_P12_BASE64: ${{ secrets.SIGNING_P12_BASE64 }}
+      SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
+      SIGNING_PROFILE_BASE64: ${{ secrets.SIGNING_PROFILE_BASE64 }}
+      SIGNING_IDENTITY: ${{ secrets.SIGNING_IDENTITY }}
+      SIGNING_PROFILE_UUID: 2bad320b-e7b9-4952-88a1-ba21986ffc77
 
     steps:
       - name: Checkout
@@ -22,7 +28,7 @@ jobs:
           xcodebuild -version
           xcodebuild -list -project QRScanner.xcodeproj
 
-      - name: Build (unsigned)
+      - name: Build (unsigned app bundle)
         run: |
           xcodebuild -project QRScanner.xcodeproj \
             -scheme QRScanner \
@@ -34,17 +40,71 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             build
 
-      - name: Package Payload into IPA
+      - name: Package Payload
         run: |
+          set -euo pipefail
           mkdir -p build/Payload
           cp -R build/dd/Build/Products/Release-iphoneos/QRScanner.app build/Payload/
           cd build
           zip -qr QRScanner-unsigned.ipa Payload
           ls -lh QRScanner-unsigned.ipa
 
-      - name: Upload artifact
+      - name: Import certificate and provisioning profile
+        if: env.SIGNING_P12_BASE64 != ''
+        run: |
+          set -euo pipefail
+          python3 -c "import base64,os,sys; open('/tmp/sign.p12','wb').write(base64.b64decode(os.environ['SIGNING_P12_BASE64']))"
+          python3 -c "import base64,os,sys; open('/tmp/profile.mobileprovision','wb').write(base64.b64decode(os.environ['SIGNING_PROFILE_BASE64']))"
+          security create-keychain -p actions build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p actions build.keychain
+          security import /tmp/sign.p12 -k build.keychain -P "$SIGNING_P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k actions build.keychain
+          security list-keychains -d user -s build.keychain
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          cp /tmp/profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/$SIGNING_PROFILE_UUID.mobileprovision
+          security find-identity -v -p codesigning build.keychain
+
+      - name: Codesign app and repackage
+        if: env.SIGNING_P12_BASE64 != ''
+        run: |
+          set -euo pipefail
+          cp /tmp/profile.mobileprovision build/Payload/QRScanner.app/embedded.mobileprovision
+          codesign -f -s "$SIGNING_IDENTITY" \
+            --entitlements QRScanner/QRScanner.entitlements \
+            --generate-entitlement-der \
+            build/Payload/QRScanner.app
+          echo "--- 签名信息 ---"
+          codesign -dv --verbose=4 build/Payload/QRScanner.app 2>&1 | sed -n '1,12p'
+          echo "--- 生效的 entitlements ---"
+          codesign -d --entitlements :- build/Payload/QRScanner.app 2>/dev/null
+          cd build
+          rm -f QRScanner-signed.ipa
+          zip -qr QRScanner-signed.ipa Payload
+          ls -lh QRScanner-signed.ipa
+
+      - name: Verify signed bundle identity
+        if: env.SIGNING_P12_BASE64 != ''
+        run: |
+          python3 - <<'PY'
+          import plistlib
+          p = plistlib.load(open('build/Payload/QRScanner.app/Info.plist','rb'))
+          print('CFBundleIdentifier =', p.get('CFBundleIdentifier'))
+          print('CFBundleShortVersionString =', p.get('CFBundleShortVersionString'))
+          print('CFBundleVersion =', p.get('CFBundleVersion'))
+          PY
+
+      - name: Upload unsigned artifact
         uses: actions/upload-artifact@v4
         with:
           name: QRScanner-unsigned-ipa
           path: build/QRScanner-unsigned.ipa
+          retention-days: 30
+
+      - name: Upload signed artifact
+        if: env.SIGNING_P12_BASE64 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: QRScanner-signed-ipa
+          path: build/QRScanner-signed.ipa
           retention-days: 30
