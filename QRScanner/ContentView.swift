@@ -1240,14 +1240,6 @@ enum SettingsAppearance: String, CaseIterable, Identifiable {
     case dark = "深色"
 
     var id: String { rawValue }
-
-    var colorScheme: ColorScheme? {
-        switch self {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
-        }
-    }
 }
 
 // MARK: - 液态玻璃外观组件（设置页专用）
@@ -1674,7 +1666,8 @@ struct SettingsView: View {
                 HistoryView()
             }
         }
-        .preferredColorScheme(appearance.colorScheme)
+        .onAppear { AppearanceController.apply(appearance) }
+        .onChange(of: appearanceRaw) { _, _ in AppearanceController.apply(appearance) }
         // 设置改动也纳入自动备份（此前只有扫码记录变化才触发）
         .onChange(of: settingsBackupSignature) { _, _ in
             CloudBackupManager.shared.autoBackup()
