@@ -719,12 +719,12 @@ struct DataExportView: View {
                 } label: {
                     Label("立即备份", systemImage: "arrow.clockwise.icloud")
                 }
-                .disabled(historyManager.records.isEmpty)
+                .disabled(historyManager.records.isEmpty && RecordStore.shared.brandMap().isEmpty)
 
                 Button {
                     if let outcome = backup.restoreFromCloud() {
                         loadBrands()
-                        importMessage = "从 iCloud 恢复完成：新增 \(outcome.added) 条记录、\(outcome.brands) 个品牌前缀，云端共 \(outcome.cloudTotal) 条"
+                        importMessage = "从 iCloud 恢复完成：新增 \(outcome.added) 条记录、\(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置，云端共 \(outcome.cloudTotal) 条"
                     } else {
                         importMessage = backup.statusText.isEmpty ? "iCloud 里还没有备份" : backup.statusText
                     }
