@@ -23,6 +23,12 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var lastScanSource: ScanRecord.ScanSource = .camera
 
+    // 变焦：绝对倍率（1x 广角为 1）、转盘是否展开、捏合与拖动起点
+    @State private var zoom: CGFloat = 1
+    @State private var showZoomDial = false
+    @State private var pinchBase: CGFloat?
+    @State private var dragStartZoom: CGFloat?
+
     // 照片预览
     @State private var previewImage: UIImage?
     @State private var showFullPhoto = false
@@ -66,7 +72,7 @@ struct ContentView: View {
             }, resetFlag: $resetScanFlag, controller: $scannerController,
                lensTitles: $lensTitles, selectedLensIndex: $selectedLensIndex,
                isMacroOn: $isMacro, manualFocusOn: $manualFocus, focusPosition: $focusPosition,
-)
+               onZoomChanged: { value in zoom = value })
             .ignoresSafeArea()
 
             // 上下移动的动态扫描线（不含遮罩与四角框）
@@ -148,46 +154,30 @@ struct ContentView: View {
                 }
                 .padding(.bottom, 10)
 
-                // 镜头切换：后置 0.5x / 1x / 3x 档位
+                // 变焦：胶囊点按/拖动，展开后是系统相机那种转盘
                 if !lensTitles.isEmpty {
-                    HStack(spacing: 10) {
-                        ForEach(Array(lensTitles.enumerated()), id: \.offset) { index, title in
-                            Button {
-                                scannerController?.selectRearLens(index: index)
-                            } label: {
-                                Text(title)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(selectedLensIndex == index ? .yellow : .white)
-                                    .frame(width: 38, height: 38)
-                                    .background(
-                                        Circle().fill(Color.black.opacity(selectedLensIndex == index ? 0.6 : 0.3))
-                                    )
-                            }
+                    VStack(spacing: 6) {
+                        if showZoomDial {
+                            ZoomDialView(
+                                stops: lensStops,
+                                maxZoom: 10,
+                                zoom: $zoom,
+                                onLive: { liveZoom($0) },
+                                onEnd: { _ in
+                                    snapZoom()
+                                    hideDialSoon()
+                                }
+                            )
+                            .frame(height: 148)
+                            .transition(.opacity)
                         }
 
-                        // 微距：切超广角 + 焦距锁最近（离得很近的码用这个）
-                        Button {
-                            if isMacro {
-                                isMacro = false
-                                scannerController?.setMacroMode(enabled: false)
-                            } else {
-                                guard let controller = scannerController, controller.hasMacroLens else {
-                                    showError(message: "该设备没有超广角镜头，不支持微距")
-                                    return
-                                }
-                                isMacro = true
-                                controller.setMacroMode(enabled: true)
-                            }
-                        } label: {
-                            Text("微距")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(isMacro ? .yellow : .white)
-                                .padding(.horizontal, 12)
-                                .frame(height: 38)
-                                .background(Capsule().fill(Color.black.opacity(isMacro ? 0.6 : 0.3)))
+                        HStack(spacing: 10) {
+                            zoomPill
+                            macroButton
                         }
+                        .padding(.bottom, 14)
                     }
-                    .padding(.bottom, 14)
                 }
 
                 // 「历史」已移到设置页，底部只保留相册 / 拍照 / 手电筒三个高频操作
@@ -503,6 +493,18 @@ struct ContentView: View {
         } message: {
             Text(errorMessage)
         }
+        .simultaneousGesture(
+            MagnificationGesture()
+                .onChanged { scale in
+                    if pinchBase == nil { pinchBase = zoom }
+                    guard let base = pinchBase else { return }
+                    liveZoom(base * scale)
+                }
+                .onEnded { _ in
+                    pinchBase = nil
+                    snapZoom()
+                }
+        )
         .onAppear {
             // 手电筒状态完全由相机层通知驱动，保证与设备实际状态一致
             NotificationCenter.default.addObserver(forName: QRScannerViewController.torchStateDidChangeNotification, object: nil, queue: .main) { notification in
@@ -560,6 +562,103 @@ struct ContentView: View {
             if scannerController == nil || lensTitles.isEmpty {
                 withAnimation { showBootFallback = true }
             }
+        }
+    }
+
+    // MARK: - 变焦
+    /// 档位数值（从 "0.5x" / "1x" / "3x" 解析）
+    private var lensStops: [CGFloat] {
+        lensTitles.compactMap {
+            Double($0.replacingOccurrences(of: "x", with: "").trimmingCharacters(in: .whitespaces))
+                .map { CGFloat($0) }
+        }
+    }
+
+    private var zoomText: String {
+        if abs(zoom - zoom.rounded()) < 0.06, zoom < 10 {
+            return "\(Int(zoom.rounded()))x"
+        }
+        return String(format: "%.1fx", zoom)
+    }
+
+    private func liveZoom(_ value: CGFloat) {
+        let clamped = min(max(value, 0.5), 10)
+        zoom = clamped
+        scannerController?.setZoom(clamped, switchLens: false)
+    }
+
+    /// 松手时吸附到最近的镜头档位（跨镜头切设备），离得远就停在当前倍率
+    private func snapZoom() {
+        guard !lensStops.isEmpty else { return }
+        let nearest = lensStops.min { abs($0 - zoom) < abs($1 - zoom) } ?? 1
+        if abs(nearest - zoom) / max(zoom, 0.001) < 0.18 {
+            zoom = nearest
+            scannerController?.setZoom(nearest, switchLens: true)
+        } else {
+            scannerController?.setZoom(zoom, switchLens: true)
+        }
+    }
+
+    private func hideDialSoon() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            if showZoomDial {
+                withAnimation(.easeInOut(duration: 0.2)) { showZoomDial = false }
+            }
+        }
+    }
+
+    /// 变焦胶囊：点一下展开转盘，横向拉动直接变焦
+    private var zoomPill: some View {
+        Text(zoomText)
+            .font(.system(size: 13, weight: .bold))
+            .foregroundColor(.yellow)
+            .frame(width: 56, height: 38)
+            .background(Capsule().fill(Color.black.opacity(showZoomDial ? 0.62 : 0.40)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8))
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        if !showZoomDial {
+                            withAnimation(.easeOut(duration: 0.15)) { showZoomDial = true }
+                        }
+                        if dragStartZoom == nil { dragStartZoom = zoom }
+                        guard let base = dragStartZoom else { return }
+                        liveZoom(base * pow(1.0045, -value.translation.width))
+                    }
+                    .onEnded { value in
+                        let isTap = abs(value.translation.width) < 6 && abs(value.translation.height) < 6
+                        dragStartZoom = nil
+                        if isTap {
+                            withAnimation(.easeInOut(duration: 0.2)) { showZoomDial.toggle() }
+                        } else {
+                            snapZoom()
+                            hideDialSoon()
+                        }
+                    }
+            )
+    }
+
+    /// 微距按钮：切超广角 + 焦距锁最近
+    private var macroButton: some View {
+        Button {
+            if isMacro {
+                isMacro = false
+                scannerController?.setMacroMode(enabled: false)
+            } else {
+                guard let controller = scannerController, controller.hasMacroLens else {
+                    showError(message: "该设备没有超广角镜头，不支持微距")
+                    return
+                }
+                isMacro = true
+                controller.setMacroMode(enabled: true)
+            }
+        } label: {
+            Text("微距")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(isMacro ? .yellow : .white)
+                .padding(.horizontal, 12)
+                .frame(height: 38)
+                .background(Capsule().fill(Color.black.opacity(isMacro ? 0.6 : 0.3)))
         }
     }
 
@@ -2097,6 +2196,7 @@ struct ScannerWrapperView: UIViewControllerRepresentable {
     @Binding var isMacroOn: Bool
     @Binding var manualFocusOn: Bool
     @Binding var focusPosition: Double
+    var onZoomChanged: ((CGFloat) -> Void)?
 
     func makeUIViewController(context: Context) -> QRScannerViewController {
         let vc = QRScannerViewController()
@@ -2106,6 +2206,9 @@ struct ScannerWrapperView: UIViewControllerRepresentable {
         vc.onLensesChanged = { titles, index in
             lensTitles = titles
             selectedLensIndex = index
+        }
+        vc.onZoomChanged = { value in
+            onZoomChanged?(value)
         }
         vc.onMacroStateChanged = { macro, manual, pos in
             isMacroOn = macro
@@ -2123,6 +2226,9 @@ struct ScannerWrapperView: UIViewControllerRepresentable {
         uiViewController.onScan = onScan
         uiViewController.onPhotoCaptured = onPhotoCaptured
         uiViewController.onPhotoCaptureFailed = onPhotoCaptureFailed
+        uiViewController.onZoomChanged = { value in
+            onZoomChanged?(value)
+        }
         if resetFlag {
             uiViewController.resetScan()
             DispatchQueue.main.async {
@@ -2255,5 +2361,118 @@ private struct FullPhotoView: View {
                 if scale <= 1.01 && value.translation.height > 90 { onClose() }
             }
         )
+    }
+}
+
+// MARK: - 变焦转盘（和系统相机同一套交互：拖动旋钮，档位吸附）
+struct ZoomDialView: View {
+    var stops: [CGFloat]
+    var maxZoom: CGFloat
+    @Binding var zoom: CGFloat
+    var onLive: (CGFloat) -> Void
+    var onEnd: (CGFloat) -> Void
+
+    @State private var baseNorm: Double?
+
+    private let low: CGFloat = 0.5
+    private let span: Double = 104
+
+    private func norm(_ z: CGFloat) -> Double {
+        let l = log(Double(low))
+        let h = log(Double(max(maxZoom, 1)))
+        guard h > l else { return 0.5 }
+        let v = (log(Double(min(max(z, low), maxZoom))) - l) / (h - l)
+        return min(max(v, 0), 1)
+    }
+
+    private func stopLabel(_ z: CGFloat) -> String {
+        abs(z - z.rounded()) < 0.05 ? "\(Int(z.rounded()))" : String(format: "%.1f", z)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = max(geo.size.width, 1)
+
+            Canvas { ctx, size in
+                let cx = size.width / 2
+                let cy = size.height + 168
+                let radius = Double(size.height) + 168 - 20
+                let base = norm(zoom)
+
+                // 弧带：半透明深色圆盘的一段
+                var band = Path()
+                band.addArc(
+                    center: CGPoint(x: cx, y: cy),
+                    radius: radius,
+                    startAngle: .degrees(-90 - span / 2),
+                    endAngle: .degrees(-90 + span / 2),
+                    clockwise: false
+                )
+                ctx.stroke(band, with: .color(.black.opacity(0.34)),
+                           style: StrokeStyle(lineWidth: 94, lineCap: .butt))
+
+                // 刻度
+                for index in 0...72 {
+                    let n = Double(index) / 72.0
+                    let delta = (n - base) * span
+                    guard abs(delta) <= span / 2 else { continue }
+                    let rad = (delta - 90) * Double.pi / 180
+                    let dx = cos(rad)
+                    let dy = sin(rad)
+                    let isMajor = index % 9 == 0
+                    let outerR = radius
+                    let innerR = radius - (isMajor ? 16 : 8)
+                    var tick = Path()
+                    tick.move(to: CGPoint(x: Double(cx) + dx * innerR, y: Double(cy) + dy * innerR))
+                    tick.addLine(to: CGPoint(x: Double(cx) + dx * outerR, y: Double(cy) + dy * outerR))
+                    ctx.stroke(tick, with: .color(.white.opacity(isMajor ? 0.9 : 0.45)),
+                               style: StrokeStyle(lineWidth: isMajor ? 2 : 1, lineCap: .round))
+                }
+
+                // 档位标签
+                for stop in stops {
+                    let delta = (norm(stop) - base) * span
+                    guard abs(delta) <= span / 2 - 8 else { continue }
+                    let rad = (delta - 90) * Double.pi / 180
+                    let r = radius - 36
+                    let point = CGPoint(x: Double(cx) + cos(rad) * r, y: Double(cy) + sin(rad) * r)
+                    let label = Text(stopLabel(stop))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.88))
+                    ctx.draw(label, at: point)
+                }
+
+                // 顶端指针
+                var pointer = Path()
+                pointer.move(to: CGPoint(x: cx - 6, y: cy - radius - 11))
+                pointer.addLine(to: CGPoint(x: cx + 6, y: cy - radius - 11))
+                pointer.addLine(to: CGPoint(x: cx, y: cy - radius + 3))
+                pointer.closeSubpath()
+                ctx.fill(pointer, with: .color(.yellow))
+
+                // 当前倍数
+                let current = Text(String(format: "%.1fx", zoom))
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(.yellow)
+                ctx.draw(current, at: CGPoint(x: cx, y: cy - radius + 42))
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        if baseNorm == nil { baseNorm = norm(zoom) }
+                        guard let base = baseNorm else { return }
+                        let n = min(max(base - Double(value.translation.width) / Double(width) * 0.85, 0), 1)
+                        let l = log(Double(low))
+                        let h = log(Double(max(maxZoom, 1)))
+                        let target = CGFloat(exp(l + n * (h - l)))
+                        onLive(min(max(target, low), maxZoom))
+                    }
+                    .onEnded { _ in
+                        baseNorm = nil
+                        onEnd(zoom)
+                    }
+            )
+        }
     }
 }
