@@ -62,11 +62,6 @@ class HistoryManager: ObservableObject {
         records = merged
     }
 
-    /// 记录变动后触发一次延迟的 iCloud 备份（未签名 iCloud 能力时内部自动跳过）
-    private func didMutate() {
-        CloudBackupManager.shared.scheduleAutoBackup()
-    }
-
     // MARK: - 写入
 
     @discardableResult
@@ -74,7 +69,6 @@ class HistoryManager: ObservableObject {
         let record = ScanRecord(content: content, source: source, symbology: symbology, direction: direction)
         records.insert(record, at: 0)
         store.insert(record)
-        didMutate()
         return record.id
     }
 
@@ -85,13 +79,11 @@ class HistoryManager: ObservableObject {
         records[index] = ScanRecord(id: old.id, content: old.content, timestamp: old.timestamp,
                                     source: old.source, symbology: old.symbology, direction: direction)
         store.updateDirection(id: recordID, direction: direction)
-        didMutate()
     }
 
     func removeRecord(id: UUID) {
         records.removeAll { $0.id == id }
         store.delete(id: id)
-        didMutate()
     }
 
     func deleteRecord(_ record: ScanRecord) {
@@ -144,7 +136,7 @@ class HistoryManager: ObservableObject {
         }
     }
 
-    /// 批量导入（来自 iCloud 备份恢复）。
+    /// 批量导入（来自备份文件恢复）。
     /// 去重口径：内容 + 方向都相同才视为重复；保留原有时间。
     @discardableResult
     func importRecords(_ incoming: [ScanRecord]) -> (added: Int, duplicates: Int) {
