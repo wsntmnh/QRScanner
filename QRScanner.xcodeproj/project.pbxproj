@@ -6,23 +6,8 @@
 	objectVersion = 77;
 	objects = {
 
-/* Begin PBXBuildFile section */
-		C0DE0000000000000000A00A /* QRScannerControls.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C0DE0000000000000000A002 /* QRScannerControls.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
-/* End PBXBuildFile section */
-
-/* Begin PBXContainerItemProxy section */
-		C0DE0000000000000000A00D /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 4F9A4EEA302E235C008101FA /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = C0DE0000000000000000A003;
-			remoteInfo = QRScannerControls;
-		};
-/* End PBXContainerItemProxy section */
-
 /* Begin PBXFileReference section */
 		4F9A4EF2302E235C008101FA /* QRScanner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = QRScanner.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		C0DE0000000000000000A002 /* QRScannerControls.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = QRScannerControls.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -31,36 +16,10 @@
 			path = QRScanner;
 			sourceTree = "<group>";
 		};
-		C0DE0000000000000000A001 /* QRScannerControls */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = QRScannerControls;
-			sourceTree = "<group>";
-		};
 /* End PBXFileSystemSynchronizedRootGroup section */
-
-/* Begin PBXCopyFilesBuildPhase section */
-		C0DE0000000000000000A00B /* Embed Foundation Extensions */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 13;
-			files = (
-				C0DE0000000000000000A00A /* QRScannerControls.appex in Embed Foundation Extensions */,
-			);
-			name = "Embed Foundation Extensions";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		4F9A4EEF302E235C008101FA /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		C0DE0000000000000000A005 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -74,7 +33,6 @@
 			isa = PBXGroup;
 			children = (
 				4F9A4EF4302E235C008101FA /* QRScanner */,
-				C0DE0000000000000000A001 /* QRScannerControls */,
 				4F9A4EF3302E235C008101FA /* Products */,
 			);
 			sourceTree = "<group>";
@@ -83,7 +41,6 @@
 			isa = PBXGroup;
 			children = (
 				4F9A4EF2302E235C008101FA /* QRScanner.app */,
-				C0DE0000000000000000A002 /* QRScannerControls.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -98,12 +55,10 @@
 				4F9A4EEE302E235C008101FA /* Sources */,
 				4F9A4EEF302E235C008101FA /* Frameworks */,
 				4F9A4EF0302E235C008101FA /* Resources */,
-				C0DE0000000000000000A00B /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-				C0DE0000000000000000A00C /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				4F9A4EF4302E235C008101FA /* QRScanner */,
@@ -114,28 +69,6 @@
 			productName = QRScanner;
 			productReference = 4F9A4EF2302E235C008101FA /* QRScanner.app */;
 			productType = "com.apple.product-type.application";
-		};
-		C0DE0000000000000000A003 /* QRScannerControls */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = C0DE0000000000000000A007 /* Build configuration list for PBXNativeTarget "QRScannerControls" */;
-			buildPhases = (
-				C0DE0000000000000000A004 /* Sources */,
-				C0DE0000000000000000A005 /* Frameworks */,
-				C0DE0000000000000000A006 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			fileSystemSynchronizedGroups = (
-				C0DE0000000000000000A001 /* QRScannerControls */,
-			);
-			name = QRScannerControls;
-			packageProductDependencies = (
-			);
-			productName = QRScannerControls;
-			productReference = C0DE0000000000000000A002 /* QRScannerControls.appex */;
-			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -148,9 +81,6 @@
 				LastUpgradeCheck = 2630;
 				TargetAttributes = {
 					4F9A4EF1302E235C008101FA = {
-						CreatedOnToolsVersion = 26.3;
-					};
-					C0DE0000000000000000A003 = {
 						CreatedOnToolsVersion = 26.3;
 					};
 				};
@@ -170,20 +100,12 @@
 			projectRoot = "";
 			targets = (
 				4F9A4EF1302E235C008101FA /* QRScanner */,
-				C0DE0000000000000000A003 /* QRScannerControls */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		4F9A4EF0302E235C008101FA /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		C0DE0000000000000000A006 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -200,22 +122,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		C0DE0000000000000000A004 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXSourcesBuildPhase section */
-
-/* Begin PBXTargetDependency section */
-		C0DE0000000000000000A00C /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = C0DE0000000000000000A003 /* QRScannerControls */;
-			targetProxy = C0DE0000000000000000A00D /* PBXContainerItemProxy */;
-		};
-/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		4F9A4EFB302E235E008101FA /* Debug */ = {
@@ -344,7 +251,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = QRScanner/QRScanner.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 338;
+				CURRENT_PROJECT_VERSION = 339;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -362,7 +269,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.2.6;
+				MARKETING_VERSION = 2.2.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -382,7 +289,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = QRScanner/QRScanner.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 338;
+				CURRENT_PROJECT_VERSION = 339;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -400,7 +307,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.2.6;
+				MARKETING_VERSION = 2.2.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -408,56 +315,6 @@
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Release;
-		};
-		C0DE0000000000000000A008 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				APPLICATION_EXTENSION_API_ONLY = YES;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 338;
-				DEVELOPMENT_TEAM = J9J58F83KN;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "QRScannerControls-Info.plist";
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@executable_path/../../Frameworks",
-				);
-				MARKETING_VERSION = 2.2.6;
-				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner.controls;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SKIP_INSTALL = YES;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Debug;
-		};
-		C0DE0000000000000000A009 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				APPLICATION_EXTENSION_API_ONLY = YES;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 338;
-				DEVELOPMENT_TEAM = J9J58F83KN;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "QRScannerControls-Info.plist";
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@executable_path/../../Frameworks",
-				);
-				MARKETING_VERSION = 2.2.6;
-				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner.controls;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SKIP_INSTALL = YES;
-				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -480,15 +337,6 @@
 			buildConfigurations = (
 				4F9A4EFE302E235E008101FA /* Debug */,
 				4F9A4EFF302E235E008101FA /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		C0DE0000000000000000A007 /* Build configuration list for PBXNativeTarget "QRScannerControls" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				C0DE0000000000000000A008 /* Debug */,
-				C0DE0000000000000000A009 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
