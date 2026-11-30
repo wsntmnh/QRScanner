@@ -302,8 +302,7 @@ enum DirectionFilter: String, CaseIterable, Identifiable {
 
 struct DataExportView: View {
     @ObservedObject private var historyManager = HistoryManager.shared
-    @ObservedObject private var settings = SettingsManager.shared
-    @ObservedObject private var backup = ICloudBackupManager.shared
+    private let backup = BackupFileManager.shared
 
     @State private var range: ExportTimeRange = .all
     /// 「指定某一天」用的日期
@@ -321,9 +320,18 @@ struct DataExportView: View {
     @State private var showCopied = false
     @State private var importMessage = ""
     @State private var showImportAlert = false
-    @State private var showBackupShare = false
-    @State private var backupFileURL: URL?
-    @State private var showBackupImporter = false
+    /// 备份相关弹层统一走一个 sheet，避免同层多个 .sheet 互相顶掉（之前"导入没反应"就是这个）
+    private enum BackupSheet: Identifiable {
+        case share(URL)
+        case picker
+        var id: String {
+            switch self {
+            case .share(let url): return "share-\(url.lastPathComponent)"
+            case .picker: return "picker"
+            }
+        }
+    }
+    @State private var backupSheet: BackupSheet?
 
     private let brandMapKey = "vin_brand_map"
 
@@ -526,10 +534,24 @@ struct DataExportView: View {
         }
     }
 
+    /// 导入备份文件：读取 → 合并 → 提示结果
+    private func handleImport(_ url: URL) {
+        guard let data = try? Data(contentsOf: url) else {
+            importMessage = "文件读取失败，请确认选中的是本 App 导出的 JSON 备份"
+            showImportAlert = true
+            return
+        }
+        if let outcome = backup.importBackupData(data) {
+            loadBrands()
+            importMessage = "导入完成：新增 \(outcome.added) 条记录、\(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置；备份文件共 \(outcome.total) 条"
+        } else {
+            importMessage = "这个文件不是本 App 的备份格式"
+        }
+        showImportAlert = true
+    }
+
     private func persistBrands() {
         RecordStore.shared.saveBrandMap(userBrands)
-        // 品牌前缀一并进 iCloud 快照：重装 / 换机后能自动补回来
-        ICloudBackupManager.shared.scheduleAutoBackup()
     }
 
     private func addBrand() {
@@ -699,59 +721,11 @@ struct DataExportView: View {
                 .disabled(exportText.isEmpty)
             }
 
-            Section(header: Text("iCloud 备份"),
-                    footer: Text(backup.summaryText + "。自签安装没有 iCloud 权限时，云端备份只留在本机、重装即丢；这种情况请用「导出备份文件」存到『文件』App，重装后再用「从文件恢复」导回来。")) {
-                if !backup.cloudAvailable {
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.orange)
-                        Text("当前安装没有 iCloud 权限（未签 iCloud 能力时常见），二维码云端同步不可用。请用下面的「导出备份文件」做离线备份。")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                    }
-                }
-
-                Toggle(isOn: $settings.iCloudAutoBackup) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "icloud.and.arrow.up")
-                            .foregroundColor(.blue)
-                            .frame(width: 28)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("自动备份")
-                                .font(.system(size: 16))
-                            Text(settings.iCloudAutoBackup ? "记录有变化时自动备份" : "已关闭，需手动备份")
-                                .font(.system(size: 12))
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                }
-
-                Button {
-                    importMessage = "正在备份…"
-                    backup.manualBackup { result in
-                        importMessage = result.message
-                        showImportAlert = true
-                    }
-                } label: {
-                    Label("手动备份到 iCloud", systemImage: "arrow.clockwise.icloud")
-                }
-
-                Button {
-                    if let outcome = backup.restoreFromCloud() {
-                        loadBrands()
-                        importMessage = "恢复完成：云端共 \(outcome.cloudTotal) 条，新增 \(outcome.added) 条、已存在 \(outcome.duplicates) 条；补回 \(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置"
-                    } else {
-                        importMessage = backup.statusText.isEmpty ? "iCloud 里还没有备份" : backup.statusText
-                    }
-                    showImportAlert = true
-                } label: {
-                    Label("从 iCloud 恢复", systemImage: "icloud.and.arrow.down")
-                }
-
+            Section(header: Text("备份文件"),
+                    footer: Text("导出的 JSON 含全部扫描记录、品牌前缀与设置。建议存到「文件」App 或发给自己；换机 / 重装后用「导入备份文件」恢复。")) {
                 Button {
                     if let url = backup.makeBackupFile() {
-                        backupFileURL = url
-                        showBackupShare = true
+                        backupSheet = .share(url)
                     } else {
                         importMessage = "备份文件生成失败，请稍后重试"
                         showImportAlert = true
@@ -761,9 +735,9 @@ struct DataExportView: View {
                 }
 
                 Button {
-                    showBackupImporter = true
+                    backupSheet = .picker
                 } label: {
-                    Label("从文件恢复", systemImage: "folder")
+                    Label("导入备份文件", systemImage: "square.and.arrow.down")
                 }
             }
         }
@@ -776,34 +750,14 @@ struct DataExportView: View {
         } message: {
             Text(importMessage)
         }
-        .sheet(isPresented: $showBackupShare) {
-            if let url = backupFileURL {
+        .sheet(item: $backupSheet) { sheet in
+            switch sheet {
+            case .share(let url):
                 ShareSheet(items: [url])
-            }
-        }
-        .fileImporter(isPresented: $showBackupImporter,
-                      allowedContentTypes: [.json, .data],
-                      allowsMultipleSelection: false) { result in
-            switch result {
-            case .success(let urls):
-                guard let url = urls.first else { return }
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                guard let data = try? Data(contentsOf: url) else {
-                    importMessage = "文件读取失败，请确认是导出的 JSON 备份"
-                    showImportAlert = true
-                    return
+            case .picker:
+                DocumentPicker(contentTypes: [.json]) { url in
+                    handleImport(url)
                 }
-                if let outcome = backup.importBackupData(data) {
-                    loadBrands()
-                    importMessage = "从文件恢复完成：新增 \(outcome.added) 条记录、\(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置，备份文件共 \(outcome.total) 条"
-                } else {
-                    importMessage = "这个文件不是本 App 的备份格式"
-                }
-                showImportAlert = true
-            case .failure(let error):
-                importMessage = "选择文件失败：\(error.localizedDescription)"
-                showImportAlert = true
             }
         }
         .overlay {
@@ -819,6 +773,35 @@ struct DataExportView: View {
         }
     }
 
+}
+
+// MARK: - 文档选择器（导入备份文件用；asCopy 直接拿到沙盒副本，免权限问题）
+struct DocumentPicker: UIViewControllerRepresentable {
+    let contentTypes: [UTType]
+    let onPick: (URL) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: true)
+        picker.delegate = context.coordinator
+        picker.allowsMultipleSelection = false
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        private let onPick: (URL) -> Void
+        init(onPick: @escaping (URL) -> Void) { self.onPick = onPick }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard let url = urls.first else { return }
+            onPick(url)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {}
+    }
 }
 
 // MARK: - 系统分享面板（导出备份文件用）
