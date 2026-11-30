@@ -47,7 +47,7 @@ struct ContentView: View {
     @State private var pendingDirectionRecordID: UUID?
     @State private var pendingDirectionText: String?
     @State private var pendingPhoto: UIImage?
-    @State private var pendingRawPhoto: UIImage?
+    @State private var pendingRawPhoto: Data?
     @State private var showDirectionPicker = false
     /// 识别成功后立刻展示的照片（成功遮罩 / 方向选择里都显示）
     @State private var scanThumb: UIImage?
@@ -628,9 +628,9 @@ struct ContentView: View {
         captureForThumbOnly = false
 
         // 自动拍照模式下照片已拍好：用原图按选定的入库/出库重绘水印再进预览
-        if let raw = pendingRawPhoto, pendingPhoto != nil {
+        if let raw = pendingRawPhoto, pendingPhoto != nil, let rawImage = UIImage(data: raw) {
             pendingRawPhoto = nil
-            if let redone = scannerController?.watermarked(raw, content: contentForWatermark, direction: chosenTitle) {
+            if let redone = scannerController?.watermarked(rawImage, content: contentForWatermark, direction: chosenTitle) {
                 pendingPhoto = nil
                 showPreviewPhoto(redone)
                 return
@@ -718,7 +718,7 @@ struct ContentView: View {
     // MARK: - 照片拍摄完成，显示预览
     private func handlePhotoCaptured(image: UIImage) {
         scanThumb = image
-        pendingRawPhoto = scannerController?.lastProcessedImage
+        pendingRawPhoto = scannerController?.lastProcessedJPEG
         // 只为展示拍的一张：不弹预览
         if captureForThumbOnly {
             captureForThumbOnly = false
