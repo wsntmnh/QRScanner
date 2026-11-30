@@ -74,6 +74,8 @@ final class ICloudBackupManager: ObservableObject {
     private func loadSnapshotInBackground() {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self else { return }
+            // 首次安装本地没有缓存，必须先向 iCloud 拉一次，否则读到的永远是空
+            self.kv.synchronize()
             let snapshot = self.decodeSnapshotFromDisk()
             DispatchQueue.main.async {
                 self.cachedSnapshot = snapshot
@@ -149,6 +151,10 @@ final class ICloudBackupManager: ObservableObject {
     /// 恢复并合并（内容 + 方向相同视为重复，自动跳过；品牌前缀只补缺不覆盖），
     /// 返回新增记录数、云端总条数、补回的品牌个数
     func restoreFromCloud() -> (added: Int, cloudTotal: Int, brands: Int, settings: Int)? {
+        // 手动恢复：强制同步 + 丢掉旧缓存，否则重装后可能拿着启动时读到的空快照直接返回 0
+        kv.synchronize()
+        cachedSnapshot = nil
+        snapshotDecoded = false
         guard let snapshot = cloudSnapshot() else {
             statusText = "iCloud 里还没有备份"
             return nil
@@ -166,6 +172,42 @@ final class ICloudBackupManager: ObservableObject {
               let snapshot = cloudSnapshot(),
               !snapshot.brands.isEmpty else { return }
         _ = mergeBrands(snapshot.brands)
+    }
+
+    // MARK: - 备份文件：不依赖 iCloud 权限的恢复通道
+
+    /// 把当前记录 + 品牌 + 设置打成一份备份 JSON（导出用）
+    func makeBackupData() -> Data? {
+        let snapshot = Snapshot(records: HistoryManager.shared.records,
+                                brands: RecordStore.shared.brandMap(),
+                                savedAt: Date(),
+                                settings: SettingsManager.shared.exportForBackup())
+        return try? JSONEncoder().encode(snapshot)
+    }
+
+    /// 生成一个可直接分享 / 存到「文件」App 的备份文件
+    func makeBackupFile() -> URL? {
+        guard let data = makeBackupData() else { return nil }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmm"
+        let name = "QRScanner-备份-\(formatter.string(from: Date())).json"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        do {
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    /// 从备份文件恢复（iCloud 不可用时的主要通道）
+    func importBackupData(_ data: Data) -> (added: Int, brands: Int, settings: Int, total: Int)? {
+        guard let snapshot = decode(data) else { return nil }
+        let outcome = HistoryManager.shared.importRecords(snapshot.records)
+        let brands = mergeBrands(snapshot.brands)
+        let settings = restoreSettings(snapshot.settings)
+        statusText = "文件恢复完成：新增 \(outcome.added) 条记录、\(brands) 个品牌前缀、\(settings) 项设置"
+        return (outcome.added, brands, settings, snapshot.records.count)
     }
 
     /// 启动后（界面已就绪）调用：补齐本机缺失的品牌前缀与设置项
