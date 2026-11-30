@@ -18,6 +18,8 @@ final class ICloudBackupManager: ObservableObject {
         var records: [ScanRecord]
         var brands: [String: String]
         var savedAt: Date?
+        /// 设置项（键 → 「类型前缀 + 值」），重装 / 换机后一起恢复
+        var settings: [String: String]? = nil
     }
 
     private let kv = NSUbiquitousKeyValueStore.default
@@ -32,6 +34,8 @@ final class ICloudBackupManager: ObservableObject {
     @Published private(set) var cloudRecordCount: Int = 0
     /// 云端快照里的品牌前缀个数
     @Published private(set) var cloudBrandCount: Int = 0
+    /// 云端快照里备份的设置项个数
+    @Published private(set) var cloudSettingCount: Int = 0
     /// iCloud 是否真的可用（未登录 / 没开能力时为 false）
     @Published private(set) var cloudAvailable: Bool = false
     /// 最近一次操作结果，用于界面提示
@@ -46,6 +50,7 @@ final class ICloudBackupManager: ObservableObject {
         let cached = cloudSnapshot()
         cloudRecordCount = cached?.records.count ?? 0
         cloudBrandCount = cached?.brands.count ?? 0
+        cloudSettingCount = cached?.settings?.count ?? 0
 
         NotificationCenter.default.addObserver(
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
@@ -58,11 +63,14 @@ final class ICloudBackupManager: ObservableObject {
             if let snapshot = self.cloudSnapshot() {
                 self.cloudRecordCount = snapshot.records.count
                 self.cloudBrandCount = snapshot.brands.count
+                self.cloudSettingCount = snapshot.settings?.count ?? 0
             }
             self.restoreBrandsIfNeeded()
+            self.restoreSettingsIfNeeded()
         }
 
         restoreBrandsIfNeeded()
+        restoreSettingsIfNeeded()
     }
 
     // MARK: - 自动备份
@@ -84,7 +92,8 @@ final class ICloudBackupManager: ObservableObject {
     func backupNow(showStatus: Bool = true) -> Bool {
         let records = HistoryManager.shared.records
         let brands = RecordStore.shared.brandMap()
-        let snapshot = Snapshot(records: records, brands: brands, savedAt: Date())
+        let settings = SettingsManager.shared.exportForBackup()
+        let snapshot = Snapshot(records: records, brands: brands, savedAt: Date(), settings: settings)
         guard let data = try? JSONEncoder().encode(snapshot) else {
             if showStatus { statusText = "备份失败：记录编码异常" }
             return false
@@ -107,10 +116,11 @@ final class ICloudBackupManager: ObservableObject {
         lastBackupDate = Date()
         cloudRecordCount = records.count
         cloudBrandCount = brands.count
+        cloudSettingCount = settings.count
         cloudAvailable = kv.object(forKey: snapshotKey) != nil || FileManager.default.ubiquityIdentityToken != nil
         if showStatus {
             if localOK {
-                statusText = "已备份 \(records.count) 条记录、\(brands.count) 个品牌前缀"
+                statusText = "已备份 \(records.count) 条记录、\(brands.count) 个品牌前缀、\(settings.count) 项设置"
             } else {
                 statusText = "已写入 iCloud，但本地快照写入失败"
             }
@@ -122,15 +132,16 @@ final class ICloudBackupManager: ObservableObject {
 
     /// 恢复并合并（内容 + 方向相同视为重复，自动跳过；品牌前缀只补缺不覆盖），
     /// 返回新增记录数、云端总条数、补回的品牌个数
-    func restoreFromCloud() -> (added: Int, cloudTotal: Int, brands: Int)? {
+    func restoreFromCloud() -> (added: Int, cloudTotal: Int, brands: Int, settings: Int)? {
         guard let snapshot = cloudSnapshot() else {
             statusText = "iCloud 里还没有备份"
             return nil
         }
         let outcome = HistoryManager.shared.importRecords(snapshot.records)
         let restoredBrands = mergeBrands(snapshot.brands)
-        statusText = "恢复完成：新增 \(outcome.added) 条记录、\(restoredBrands) 个品牌前缀"
-        return (outcome.added, snapshot.records.count, restoredBrands)
+        let restoredSettings = restoreSettings(snapshot.settings)
+        statusText = "恢复完成：新增 \(outcome.added) 条记录、\(restoredBrands) 个品牌前缀、\(restoredSettings) 项设置"
+        return (outcome.added, snapshot.records.count, restoredBrands, restoredSettings)
     }
 
     /// 重装 / 换机后本机品牌表为空，自动从云端快照补齐，不用手动点恢复
@@ -141,7 +152,23 @@ final class ICloudBackupManager: ObservableObject {
         _ = mergeBrands(snapshot.brands)
     }
 
+    /// 全新安装时本机没有任何设置，自动把云端的设置恢复回来
+    func restoreSettingsIfNeeded() {
+        guard !SettingsManager.shared.hasLocalSettings,
+              let snapshot = cloudSnapshot(),
+              let settings = snapshot.settings,
+              !settings.isEmpty else { return }
+        _ = restoreSettings(settings)
+    }
+
     // MARK: - 内部
+
+    /// 恢复设置项，返回实际写回的条数
+    private func restoreSettings(_ settings: [String: String]?) -> Int {
+        guard let settings, !settings.isEmpty else { return 0 }
+        SettingsManager.shared.applyFromBackup(settings)
+        return settings.count
+    }
 
     /// 品牌前缀只补本机缺的，不覆盖本机已有的（本机手动改过的以本机为准）
     @discardableResult
@@ -204,6 +231,6 @@ final class ICloudBackupManager: ObservableObject {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "MM-dd HH:mm"
-        return "上次备份 \(formatter.string(from: date))，本地 \(n) 条 · \(brands) 个前缀"
+        return "上次备份 \(formatter.string(from: date))，本地 \(n) 条 · \(brands) 个前缀 · \(SettingsManager.shared.exportForBackup().count) 项设置"
     }
 }
