@@ -24,12 +24,10 @@ struct RootView: View {
     private let splashFade: Double = 0.45
 
     @State private var showSplash = true
-    /// 启动期（停留 + 淡出）内不识别
-    @State private var isLaunching = true
 
     var body: some View {
         ZStack {
-            ContentView(isLaunching: isLaunching)
+            ContentView()
 
             if showSplash {
                 LaunchSplashView()
@@ -43,9 +41,6 @@ struct RootView: View {
             withAnimation(.easeInOut(duration: splashFade)) {
                 showSplash = false
             }
-            // 等淡出结束再放开识别，启动页划过时不会误扫
-            try? await Task.sleep(nanoseconds: UInt64(splashFade * 1_000_000_000))
-            isLaunching = false
         }
     }
 }
