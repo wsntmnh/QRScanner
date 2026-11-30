@@ -141,6 +141,26 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
     /// 所有 startRunning / stopRunning 都走 sessionQueue：
     /// AVFoundation 不允许在多个线程上同时启停同一个 Session，否则可能直接崩溃
+    /// 启动画面期间挂起识别：相机可以起来（这样淡出后画面已经就绪），
+    /// 但识别结果一律丢弃，避免启动页一闪而过时误扫。
+    private var holdsScanningForLaunch = true
+
+    /// 启动画面结束，放开识别
+    func endLaunchHold() {
+        holdsScanningForLaunch = false
+        scanLock.lock()
+        hasScanned = false
+        scanLock.unlock()
+    }
+
+    func setLaunchHold(_ hold: Bool) {
+        if hold {
+            holdsScanningForLaunch = true
+        } else {
+            endLaunchHold()
+        }
+    }
+
     private func startSessionIfNeeded() {
         sessionQueue.async { [weak self] in
             guard let self, let session = self.captureSession, !session.isRunning else { return }
@@ -865,6 +885,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         defer { scanLock.unlock() }
 
         guard !hasScanned else { return }
+        // 启动画面还没结束：不识别、不回调
+        guard !holdsScanningForLaunch else { return }
 
         // 冷却时间检查：两次扫描间隔至少 1.5 秒
         if let lastTime = lastScanTime, Date().timeIntervalSince(lastTime) < scanCooldown {
