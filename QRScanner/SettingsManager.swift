@@ -269,6 +269,8 @@ class SettingsManager: ObservableObject {
     /// 从云端快照写回本机，并把内存里的值刷新一遍（界面立刻生效）
     func applyFromBackup(_ values: [String: String]) {
         guard !values.isEmpty else { return }
+        isRestoringSettings = true
+        defer { isRestoringSettings = false }
         let defaults = UserDefaults.standard
         for (key, raw) in values {
             guard raw.count >= 2, let kind = raw.first else { continue }
@@ -315,9 +317,17 @@ class SettingsManager: ObservableObject {
         watermarkCustomColorHex = defaults.string(forKey: watermarkCustomColorKey)
     }
 
+    /// 正在从云端写回设置：此时不再反向触发备份，避免自我循环
+    private var isRestoringSettings = false
+
     /// 设置改动后同步进 iCloud 快照（3 秒合并写入）
     private func markSettingsChanged() {
-        ICloudBackupManager.shared.scheduleAutoBackup()
+        if isRestoringSettings { return }
+        // 必须异步派发：备份管理器第一次初始化时会回头读设置，
+        // 在属性 didSet 里同步访问它会造成两个单例互相等待（启动卡死 / 闪退）
+        DispatchQueue.main.async {
+            ICloudBackupManager.shared.scheduleAutoBackup()
+        }
     }
 
     /// 绘制水印时真正使用的颜色：自定义色优先，否则用预设色
