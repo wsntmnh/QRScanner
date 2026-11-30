@@ -274,7 +274,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
                 guard let self else { return }
                 let base = self.lensZoom(for: applied)
                 self.absoluteZoom = desired
-                self.applyZoom(desired / base, on: applied)
+                self.applyZoom(desired / base, on: applied, smooth: true)
                 self.applyFocusMode(on: applied)
                 DispatchQueue.main.async {
                     self.currentRearIndex = self.rearLenses.firstIndex { $0.device == applied } ?? self.currentRearIndex
@@ -286,7 +286,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         }
 
         absoluteZoom = desired
-        applyZoom(desired / baseZoom, on: currentDevice)
+        applyZoom(desired / baseZoom, on: currentDevice, smooth: switchLens)
         notifyZoom()
     }
 
@@ -504,13 +504,21 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         }
     }
 
-    /// 设置数码变焦（单次应用，不做动画；超广角放大 2x 即接近 1x 视野）
-    private func applyZoom(_ factor: CGFloat, on device: AVCaptureDevice) {
+    /// 设置数码变焦。smooth = true 时用系统相机那种平滑推进（ramp），
+    /// 档位切换、点选倍率走这条；拖动过程用即时值，跟手。
+    private func applyZoom(_ factor: CGFloat, on device: AVCaptureDevice, smooth: Bool = false) {
         do {
             try device.lockForConfiguration()
             let maxZoom = min(device.activeFormat.videoMaxZoomFactor, 12)
             let minZoom = device.minAvailableVideoZoomFactor
-            device.videoZoomFactor = min(max(factor, minZoom), maxZoom)
+            let target = min(max(factor, minZoom), maxZoom)
+            if smooth {
+                device.cancelVideoZoomRamp()
+                device.ramp(toVideoZoomFactor: target, withRate: 10)
+            } else {
+                device.cancelVideoZoomRamp()
+                device.videoZoomFactor = target
+            }
             device.unlockForConfiguration()
         } catch {
             print("设置变焦失败: \(error.localizedDescription)")
