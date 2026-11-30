@@ -42,15 +42,16 @@ final class ICloudBackupManager: ObservableObject {
     @Published private(set) var statusText: String = ""
 
     private var pendingWork: DispatchWorkItem?
+    /// 解码过的快照缓存：避免每次恢复 / 统计都重新解一遍整份 JSON
+    private var cachedSnapshot: Snapshot?
+    private var snapshotDecoded = false
 
     private init() {
         cloudAvailable = FileManager.default.ubiquityIdentityToken != nil
-        kv.synchronize()
+        // 启动阶段不再 synchronize / 同步解码快照：记录多时整份 JSON 有几百 KB，
+        // 放在 main 上会让首屏白等。这里只读一个日期，解码与补数据都丢到后台
         lastBackupDate = (kv.object(forKey: dateKey) as? Date) ?? localBackupDate()
-        let cached = cloudSnapshot()
-        cloudRecordCount = cached?.records.count ?? 0
-        cloudBrandCount = cached?.brands.count ?? 0
-        cloudSettingCount = cached?.settings?.count ?? 0
+        loadSnapshotInBackground()
 
         NotificationCenter.default.addObserver(
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
@@ -60,18 +61,30 @@ final class ICloudBackupManager: ObservableObject {
             guard let self else { return }
             self.cloudAvailable = true
             self.lastBackupDate = (self.kv.object(forKey: self.dateKey) as? Date) ?? self.lastBackupDate
-            if let snapshot = self.cloudSnapshot() {
-                self.cloudRecordCount = snapshot.records.count
-                self.cloudBrandCount = snapshot.brands.count
-                self.cloudSettingCount = snapshot.settings?.count ?? 0
-            }
-            // 云端有变化：异步补齐，不在这里同步碰设置（避免初始化递归）
-            DispatchQueue.main.async { [weak self] in
-                self?.startupRestore()
-            }
+            // 云端有变化：作废缓存，后台重新解码后再补齐
+            self.cachedSnapshot = nil
+            self.snapshotDecoded = false
+            self.loadSnapshotInBackground()
         }
         // 注意：初始化阶段不做恢复。备份管理器首次创建可能发生在「设置」的 didSet 里，
         // 此时同步去写设置会反过来再次访问本单例，形成死锁（表现为一启动就闪退）
+    }
+
+    /// 后台解码云端快照 → 更新统计 → 补齐本机缺失的品牌与设置
+    private func loadSnapshotInBackground() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self else { return }
+            let snapshot = self.decodeSnapshotFromDisk()
+            DispatchQueue.main.async {
+                self.cachedSnapshot = snapshot
+                self.snapshotDecoded = true
+                self.cloudRecordCount = snapshot?.records.count ?? 0
+                self.cloudBrandCount = snapshot?.brands.count ?? 0
+                self.cloudSettingCount = snapshot?.settings?.count ?? 0
+                // 补齐动作必须在快照解好之后，且此时单例都已初始化完成
+                self.startupRestore()
+            }
+        }
     }
 
     // MARK: - 自动备份
@@ -114,6 +127,8 @@ final class ICloudBackupManager: ObservableObject {
             localOK = (try? data.write(to: url, options: .atomic)) != nil
         }
 
+        cachedSnapshot = snapshot
+        snapshotDecoded = true
         lastBackupDate = Date()
         cloudRecordCount = records.count
         cloudBrandCount = brands.count
@@ -193,7 +208,17 @@ final class ICloudBackupManager: ObservableObject {
         return added
     }
 
+    /// 取云端快照：优先用后台解好的缓存，未就绪时才同步解一次
     private func cloudSnapshot() -> Snapshot? {
+        if snapshotDecoded { return cachedSnapshot }
+        let snapshot = decodeSnapshotFromDisk()
+        cachedSnapshot = snapshot
+        snapshotDecoded = true
+        return snapshot
+    }
+
+    /// 真正读盘 + 解码（可能耗时，调用方负责放到后台）
+    private func decodeSnapshotFromDisk() -> Snapshot? {
         if let data = kv.data(forKey: snapshotKey), let snapshot = decode(data) {
             return snapshot
         }
