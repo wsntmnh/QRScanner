@@ -1060,6 +1060,230 @@ struct PhotoPreviewView: View {
     }
 }
 
+// MARK: - 液态玻璃外观组件（设置页专用）
+/// 深色玻璃底：底色 + 三团柔光，营造液态玻璃的透光感
+struct GlassBackdrop: View {
+    var body: some View {
+        ZStack {
+            Color(red: 0.043, green: 0.051, blue: 0.078)
+            Circle()
+                .fill(Color(red: 0.28, green: 0.38, blue: 0.98).opacity(0.50))
+                .frame(width: 340, height: 340)
+                .blur(radius: 110)
+                .offset(x: -130, y: -270)
+            Circle()
+                .fill(Color(red: 0.12, green: 0.78, blue: 0.74).opacity(0.32))
+                .frame(width: 320, height: 320)
+                .blur(radius: 120)
+                .offset(x: 150, y: 40)
+            Circle()
+                .fill(Color(red: 0.62, green: 0.32, blue: 0.95).opacity(0.30))
+                .frame(width: 300, height: 300)
+                .blur(radius: 120)
+                .offset(x: -80, y: 380)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+/// 玻璃卡：磨砂材质 + 斜向高光 + 渐变亮边 + 落影
+struct GlassCard<Content: View>: View {
+    var content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(spacing: 0) { content }
+            .padding(.horizontal, 14)
+            .background(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(0.18), Color.white.opacity(0.02)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.42), Color.white.opacity(0.06)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
+            )
+            .shadow(color: Color.black.opacity(0.35), radius: 18, x: 0, y: 10)
+    }
+}
+
+/// 行首图标底座
+struct GlassIconBadge: View {
+    var systemName: String
+    var tint: Color
+
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Color.white.opacity(0.96))
+            .frame(width: 32, height: 32)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [tint.opacity(0.92), tint.opacity(0.50)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Color.white.opacity(0.28), lineWidth: 0.8)
+            )
+    }
+}
+
+/// 玻璃行（图标 + 标题 + 说明 + 尾部内容）
+struct GlassRow<Trailing: View>: View {
+    var icon: String
+    var tint: Color
+    var title: String
+    var subtitle: String?
+    var trailing: Trailing
+
+    init(icon: String,
+         tint: Color,
+         title: String,
+         subtitle: String? = nil,
+         @ViewBuilder trailing: () -> Trailing) {
+        self.icon = icon
+        self.tint = tint
+        self.title = title
+        self.subtitle = subtitle
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            GlassIconBadge(systemName: icon, tint: tint)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 15.5, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.95))
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 6)
+            trailing
+        }
+        .padding(.vertical, 11)
+        .contentShape(Rectangle())
+    }
+}
+
+extension GlassRow where Trailing == EmptyView {
+    init(icon: String, tint: Color, title: String, subtitle: String? = nil) {
+        self.init(icon: icon, tint: tint, title: title, subtitle: subtitle) { EmptyView() }
+    }
+}
+
+/// 玻璃开关行
+struct GlassToggleRow: View {
+    var icon: String
+    var tint: Color
+    var title: String
+    var subtitle: String?
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            GlassIconBadge(systemName: icon, tint: tint)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 15.5, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.95))
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 6)
+            Toggle("", isOn: $isOn)
+                .labelsHidden()
+                .tint(Color(red: 0.36, green: 0.62, blue: 1.0))
+        }
+        .padding(.vertical, 9)
+        .contentShape(Rectangle())
+    }
+}
+
+struct GlassChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(Color.white.opacity(0.35))
+    }
+}
+
+struct GlassDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.08))
+            .frame(height: 0.7)
+            .padding(.leading, 44)
+    }
+}
+
+/// 分区：小标题 + 玻璃卡 + 脚注
+struct GlassSection<Content: View>: View {
+    var title: String
+    var footer: String?
+    var content: Content
+
+    init(title: String, footer: String? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.footer = footer
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .tracking(1.4)
+                .foregroundStyle(Color.white.opacity(0.50))
+                .padding(.leading, 8)
+
+            GlassCard { content }
+
+            if let footer, !footer.isEmpty {
+                Text(footer)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.white.opacity(0.42))
+                    .lineSpacing(2)
+                    .padding(.horizontal, 8)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
 // MARK: - 设置页面
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
@@ -1069,262 +1293,353 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationView {
-            List {
-                Section(header: Text("识别规则"),
-                        footer: Text("开启：任何二维码、条形码都识别。关闭：只识别以 L 开头的 17 位车架号（钢印 OCR 或二维码内容），其他码静默忽略，不会误弹结果、也不会自动拍照。")) {
-                    Toggle(isOn: $settings.recognizeAnyCode) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "qrcode.viewfinder")
-                                .foregroundColor(.green)
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("识别任意二维码")
-                                    .font(.system(size: 16))
-                                Text("关闭后只认 L 开头的车架号")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                            }
-                        }
+            ZStack {
+                GlassBackdrop()
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 22) {
+                        headerCard
+                        ruleSection
+                        cameraSection
+                        watermarkSection
+                        recordSection
+                        aboutSection
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
+                    .padding(.bottom, 36)
                 }
-
-                Section(header: Text("拍照设置")) {
-                    Toggle(isOn: $settings.autoSavePhoto) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "camera.fill")
-                                .foregroundColor(.blue)
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("扫描后拍照预览")
-                                    .font(.system(size: 16))
-                                Text("识别成功后拍照并预览，手动保存")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                    }
-
-                    Toggle(isOn: $settings.playShutterSound) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "speaker.wave.2.fill")
-                                .foregroundColor(.orange)
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("快门声音")
-                                    .font(.system(size: 16))
-                                Text("拍照时播放快门音效")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                    }
-
-                    NavigationLink {
-                        PhotoQualitySelectionView()
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "photo.on.rectangle.angled")
-                                .foregroundColor(.green)
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("照片清晰度")
-                                    .font(.system(size: 16))
-                                Text(settings.photoQuality.description)
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                            }
-                            Spacer()
-                        }
-                    }
-                }
-
-                Section(header: Text("水印设置")) {
-                    NavigationLink {
-                        WatermarkFontSizeSelectionView()
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "textformat.size")
-                                .foregroundColor(.purple)
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("水印文字大小")
-                                    .font(.system(size: 16))
-                                Text("\(settings.watermarkFontSize.rawValue) · ×\(String(format: "%.2f", settings.watermarkFontScale))")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                            }
-                            Spacer()
-                        }
-                    }
-
-                    NavigationLink {
-                        WatermarkColorSelectionView()
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "paintpalette.fill")
-                                .foregroundColor(.pink)
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("水印文字颜色")
-                                    .font(.system(size: 16))
-                                Text(settings.watermarkColorSummary)
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                            }
-                            Spacer()
-                            Circle()
-                                .fill(Color(uiColor: settings.resolvedWatermarkColor))
-                                .frame(width: 18, height: 18)
-                                .overlay(Circle().stroke(Color(UIColor.separator), lineWidth: 1))
-                        }
-                    }
-
-                    Toggle(isOn: $settings.showLocationInWatermark) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "location.fill")
-                                .foregroundColor(.red)
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("水印显示位置信息")
-                                    .font(.system(size: 16))
-                                Text("拍照水印中附加当前位置（需定位权限）")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                    }
-                }
-
-                Section(header: Text("扫描记录")) {
-                    Button {
-                        showHistory = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "clock.arrow.circlepath")
-                                .foregroundColor(.blue)
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("历史记录")
-                                    .font(.system(size: 16))
-                                    .foregroundColor(.primary)
-                                Text(historyManager.records.isEmpty
-                                     ? "暂无扫描记录"
-                                     : "共 \(historyManager.records.count) 条，可搜索、复制、删除")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(Color(.tertiaryLabel))
-                        }
-                    }
-
-                    NavigationLink {
-                        DataExportView()
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "internaldrive")
-                                .foregroundColor(.teal)
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("数据")
-                                    .font(.system(size: 16))
-                                    .foregroundColor(.primary)
-                                Text(dcSummary)
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                            }
-                            Spacer()
-                        }
-                    }
-
-                }
-
-                Section(header: Text("关于")) {
-                    HStack {
-                        Text("版本")
-                        Spacer()
-                        Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
-                            .foregroundColor(.secondary)
-                    }
-
-                    HStack {
-                        Text("作者")
-                        Spacer()
-                        Text("史冬亮")
-                            .foregroundColor(.secondary)
-                    }
-
-                    Button {
-                        if let url = URL(string: "mailto:36882323@qq.com") {
-                            UIApplication.shared.open(url)
-                        }
-                    } label: {
-                        HStack {
-                            Text("邮箱")
-                            Spacer()
-                            Text("36882323@qq.com")
-                                .foregroundColor(.secondary)
-                            Image(systemName: "envelope")
-                                .foregroundColor(.blue)
-                                .font(.system(size: 14))
-                        }
-                    }
-                }
-
             }
-            .listStyle(.insetGrouped)
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("完成") {
-                        dismiss()
-                    }
+                    Button("完成") { dismiss() }
+                        .font(.system(size: 15, weight: .semibold))
                 }
             }
-            // 历史记录从设置页进入（设置本身是 sheet，这里再叠一层 sheet）
             .sheet(isPresented: $showHistory) {
                 HistoryView()
             }
         }
+        .preferredColorScheme(.dark)
     }
 
-    private var dcSummary: String {
+    // MARK: 顶部标题卡
+    private var headerCard: some View {
+        GlassCard {
+            HStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.32, green: 0.56, blue: 1.0),
+                                    Color(red: 0.55, green: 0.34, blue: 0.96)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    Image(systemName: "viewfinder")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 54, height: 54)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Color.white.opacity(0.28), lineWidth: 1)
+                )
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("扫码识别")
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text(appVersionText)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 14)
+        }
+    }
+
+    // MARK: 识别规则
+    private var ruleSection: some View {
+        GlassSection(
+            title: "识别规则",
+            footer: "关闭后只识别以 L 开头的 17 位车架号，其他码静默忽略，不弹结果、不自动拍照。"
+        ) {
+            GlassToggleRow(
+                icon: "qrcode.viewfinder",
+                tint: Color(red: 0.20, green: 0.74, blue: 0.44),
+                title: "识别任意二维码",
+                subtitle: settings.recognizeAnyCode ? "二维码、条形码都识别" : "仅识别 L 开头 17 位车架号",
+                isOn: $settings.recognizeAnyCode
+            )
+        }
+    }
+
+    // MARK: 拍照设置
+    private var cameraSection: some View {
+        GlassSection(title: "拍照设置", footer: "照片清晰度越高，单张体积越大；清晰度不影响扫码速度。") {
+            GlassToggleRow(
+                icon: "camera.fill",
+                tint: Color(red: 0.24, green: 0.56, blue: 1.0),
+                title: "扫描后拍照预览",
+                subtitle: "识别成功即拍照，手动保存",
+                isOn: $settings.autoSavePhoto
+            )
+            GlassDivider()
+            GlassToggleRow(
+                icon: "speaker.wave.2.fill",
+                tint: Color(red: 0.95, green: 0.58, blue: 0.18),
+                title: "快门声音",
+                subtitle: "拍照时播放快门音效",
+                isOn: $settings.playShutterSound
+            )
+            GlassDivider()
+            NavigationLink {
+                PhotoQualitySelectionView()
+            } label: {
+                GlassRow(
+                    icon: "photo.on.rectangle.angled",
+                    tint: Color(red: 0.20, green: 0.74, blue: 0.48),
+                    title: "照片清晰度",
+                    subtitle: photoQualityShort
+                ) {
+                    GlassChevron()
+                }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: 水印设置
+    private var watermarkSection: some View {
+        GlassSection(title: "水印设置", footer: "水印在保存照片时绘制，不影响原始识别结果。") {
+            NavigationLink {
+                WatermarkFontSizeSelectionView()
+            } label: {
+                GlassRow(
+                    icon: "textformat.size",
+                    tint: Color(red: 0.62, green: 0.42, blue: 0.98),
+                    title: "水印文字大小",
+                    subtitle: "\(settings.watermarkFontSize.rawValue)字号 · 缩放 ×\(String(format: "%.2f", settings.watermarkFontScale))"
+                ) {
+                    GlassChevron()
+                }
+            }
+            .buttonStyle(.plain)
+
+            GlassDivider()
+
+            NavigationLink {
+                WatermarkColorSelectionView()
+            } label: {
+                GlassRow(
+                    icon: "paintpalette.fill",
+                    tint: Color(red: 0.94, green: 0.38, blue: 0.60),
+                    title: "水印文字颜色",
+                    subtitle: watermarkColorShort
+                ) {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(Color(uiColor: settings.resolvedWatermarkColor))
+                            .frame(width: 16, height: 16)
+                            .overlay(Circle().stroke(Color.white.opacity(0.45), lineWidth: 1))
+                        GlassChevron()
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+
+            GlassDivider()
+
+            GlassToggleRow(
+                icon: "location.fill",
+                tint: Color(red: 0.94, green: 0.34, blue: 0.34),
+                title: "水印显示位置信息",
+                subtitle: "在照片水印中附加当前位置，需定位权限",
+                isOn: $settings.showLocationInWatermark
+            )
+        }
+    }
+
+    // MARK: 扫描记录
+    private var recordSection: some View {
+        GlassSection(title: "扫描记录", footer: nil) {
+            Button {
+                showHistory = true
+            } label: {
+                GlassRow(
+                    icon: "clock.arrow.circlepath",
+                    tint: Color(red: 0.26, green: 0.58, blue: 1.0),
+                    title: "历史记录",
+                    subtitle: historySummary
+                ) {
+                    GlassChevron()
+                }
+            }
+            .buttonStyle(.plain)
+
+            GlassDivider()
+
+            NavigationLink {
+                DataExportView()
+            } label: {
+                GlassRow(
+                    icon: "internaldrive",
+                    tint: Color(red: 0.16, green: 0.72, blue: 0.70),
+                    title: "数据",
+                    subtitle: "导入导出与备份，共 \(historyManager.records.count) 条记录"
+                ) {
+                    GlassChevron()
+                }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: 关于
+    private var aboutSection: some View {
+        GlassSection(title: "关于", footer: nil) {
+            GlassRow(
+                icon: "number",
+                tint: Color(red: 0.42, green: 0.50, blue: 0.62),
+                title: "版本"
+            ) {
+                Text(appVersionText)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.55))
+            }
+
+            GlassDivider()
+
+            GlassRow(
+                icon: "person.fill",
+                tint: Color(red: 0.42, green: 0.50, blue: 0.62),
+                title: "作者"
+            ) {
+                Text("史冬亮")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.55))
+            }
+
+            GlassDivider()
+
+            Button {
+                if let url = URL(string: "mailto:36882323@qq.com") {
+                    UIApplication.shared.open(url)
+                }
+            } label: {
+                GlassRow(
+                    icon: "envelope.fill",
+                    tint: Color(red: 0.30, green: 0.56, blue: 1.0),
+                    title: "邮箱"
+                ) {
+                    HStack(spacing: 8) {
+                        Text("36882323@qq.com")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.55))
+                        GlassChevron()
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: 文案
+    private var appVersionText: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+        return b.isEmpty ? "版本 \(v)" : "版本 \(v)（\(b)）"
+    }
+
+    private var photoQualityShort: String {
+        let full = settings.photoQuality.description
+        return full.components(separatedBy: "，").first ?? full
+    }
+
+    private var watermarkColorShort: String {
+        if settings.watermarkCustomColorHex != nil { return "自定义颜色" }
+        return settings.watermarkColor.rawValue
+    }
+
+    private var historySummary: String {
         let n = historyManager.records.count
-        return n == 0 ? "导入 / 导出 / 复制，暂无记录" : "导入 / 导出 / 复制，共 \(n) 条记录"
+        return n == 0 ? "暂无记录，可搜索、复制、删除" : "共 \(n) 条，可搜索、复制、删除"
     }
 }
 
 // MARK: - 照片清晰度选择页面
 struct PhotoQualitySelectionView: View {
-    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var settings = SettingsManager.shared
 
     var body: some View {
-        List {
-            ForEach(SettingsManager.PhotoQuality.allCases) { quality in
-                Button {
-                    settings.photoQuality = quality
-                } label: {
-                    HStack {
-                        Text(quality.description)
-                            .font(.system(size: 16))
-                            .foregroundColor(.primary)
-                        Spacer()
-                        if settings.photoQuality == quality {
-                            Image(systemName: "checkmark")
-                                .foregroundColor(.blue)
-                                .font(.system(size: 17, weight: .semibold))
+        ZStack {
+            GlassBackdrop()
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 18) {
+                    GlassSection(
+                        title: "清晰度档位",
+                        footer: "档位越高，单张照片越大、细节越多；不影响扫码识别速度。"
+                    ) {
+                        ForEach(SettingsManager.PhotoQuality.allCases) { quality in
+                            if quality.id != SettingsManager.PhotoQuality.allCases.first?.id { GlassDivider() }
+                            Button {
+                                settings.photoQuality = quality
+                            } label: {
+                                GlassRow(
+                                    icon: iconName(for: quality),
+                                    tint: tintColor(for: quality),
+                                    title: "\(quality.rawValue)清晰度",
+                                    subtitle: quality.description
+                                ) {
+                                    if settings.photoQuality == quality {
+                                        GlassCheckmark()
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 30)
             }
         }
-        .listStyle(.insetGrouped)
         .navigationTitle("照片清晰度")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func iconName(for quality: SettingsManager.PhotoQuality) -> String {
+        switch quality {
+        case .low: return "photo"
+        case .medium: return "photo.fill"
+        case .high: return "camera.aperture"
+        case .photo: return "sparkles"
+        }
+    }
+
+    private func tintColor(for quality: SettingsManager.PhotoQuality) -> Color {
+        switch quality {
+        case .low: return Color(red: 0.45, green: 0.52, blue: 0.62)
+        case .medium: return Color(red: 0.24, green: 0.58, blue: 1.0)
+        case .high: return Color(red: 0.28, green: 0.72, blue: 0.62)
+        case .photo: return Color(red: 0.62, green: 0.42, blue: 0.96)
+        }
+    }
+}
+
+/// 选中标记
+struct GlassCheckmark: View {
+    var body: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: 19, weight: .semibold))
+            .foregroundStyle(Color(red: 0.36, green: 0.62, blue: 1.0))
     }
 }
 
@@ -1333,68 +1648,108 @@ struct WatermarkFontSizeSelectionView: View {
     @ObservedObject private var settings = SettingsManager.shared
 
     var body: some View {
-        List {
-            Section(header: Text("预设档位")) {
-                ForEach(SettingsManager.WatermarkFontSize.allCases) { size in
-                    Button {
-                        settings.watermarkFontSize = size
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                // 选项文字本身按档位大小渲染，直观预览效果
-                                Text(size.rawValue)
-                                    .font(.system(size: previewFontSize(for: size), weight: .medium))
-                                    .foregroundColor(.primary)
-                                Text(size.description)
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                            }
-                            Spacer()
-                            if settings.watermarkFontSize == size {
-                                Image(systemName: "checkmark")
-                                    .foregroundColor(.blue)
-                                    .font(.system(size: 17, weight: .semibold))
-                            }
+        ZStack {
+            GlassBackdrop()
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 18) {
+                    presetSection
+                    scaleSection
+                    previewSection
+                    resetCard
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 30)
+            }
+        }
+        .navigationTitle("水印文字大小")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var presetSection: some View {
+        GlassSection(title: "预设档位", footer: "选项字号即为实际水印字号，可直接对比。") {
+            ForEach(SettingsManager.WatermarkFontSize.allCases) { size in
+                if size.id != SettingsManager.WatermarkFontSize.allCases.first?.id { GlassDivider() }
+                Button {
+                    settings.watermarkFontSize = size
+                } label: {
+                    HStack(spacing: 12) {
+                        GlassIconBadge(systemName: "textformat", tint: Color(red: 0.62, green: 0.42, blue: 0.98))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(size.rawValue)字号")
+                                .font(.system(size: previewFontSize(for: size), weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.95))
+                            Text(size.description)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Color.white.opacity(0.55))
+                        }
+                        Spacer(minLength: 6)
+                        if settings.watermarkFontSize == size {
+                            GlassCheckmark()
                         }
                     }
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
+        }
+    }
 
-            Section(header: Text("精细调节"),
-                    footer: Text("在所选档位基础上整体缩放，水印背景框会跟着文字一起放大或缩小。")) {
+    private var scaleSection: some View {
+        GlassSection(title: "精细调节", footer: "在所选档位基础上整体缩放，水印背景框会跟着文字一起放大或缩小。") {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("字号倍率")
+                        .font(.system(size: 15.5, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.95))
                     Spacer()
                     Text(String(format: "×%.2f", settings.watermarkFontScale))
-                        .foregroundColor(.secondary)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.6))
                         .monospacedDigit()
                 }
                 Slider(value: $settings.watermarkFontScale, in: 0.6...2.0, step: 0.05)
                 HStack {
-                    Text("更小").font(.caption).foregroundColor(.secondary)
+                    Text("更小")
                     Spacer()
-                    Text("默认 ×1.00").font(.caption).foregroundColor(.secondary)
+                    Text("默认 ×1.00")
                     Spacer()
-                    Text("更大").font(.caption).foregroundColor(.secondary)
+                    Text("更大")
                 }
+                .font(.system(size: 11))
+                .foregroundStyle(Color.white.opacity(0.42))
             }
-
-            Section(header: Text("效果预览")) {
-                WatermarkPreview()
-                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-                    .listRowBackground(Color.clear)
-            }
-
-            Section {
-                Button("恢复默认（中号 · ×1.00）") {
-                    settings.watermarkFontSize = .medium
-                    settings.watermarkFontScale = 1.0
-                }
-            }
+            .padding(.vertical, 12)
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle("水印文字大小")
-        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var previewSection: some View {
+        GlassSection(title: "效果预览", footer: nil) {
+            WatermarkPreview()
+                .padding(.vertical, 12)
+        }
+    }
+
+    private var resetCard: some View {
+        GlassCard {
+            Button {
+                settings.watermarkFontSize = .medium
+                settings.watermarkFontScale = 1.0
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("恢复默认（中号 · ×1.00）")
+                        .font(.system(size: 15, weight: .medium))
+                }
+                .foregroundStyle(Color(red: 0.45, green: 0.68, blue: 1.0))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 15)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     private func previewFontSize(for size: SettingsManager.WatermarkFontSize) -> CGFloat {
@@ -1411,56 +1766,90 @@ struct WatermarkColorSelectionView: View {
     @ObservedObject private var settings = SettingsManager.shared
 
     var body: some View {
-        List {
-            Section(header: Text("预设颜色")) {
-                ForEach(SettingsManager.WatermarkColor.allCases) { color in
-                    Button {
-                        settings.watermarkColor = color
-                        settings.watermarkCustomColorHex = nil
-                    } label: {
-                        HStack(spacing: 12) {
-                            Circle()
-                                .fill(Color(uiColor: color.uiColor))
-                                .frame(width: 22, height: 22)
-                                .overlay(Circle().stroke(Color(UIColor.separator), lineWidth: 1))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(color.rawValue)
-                                    .font(.system(size: 16))
-                                    .foregroundColor(.primary)
-                                Text(color.description)
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                            }
-                            Spacer()
-                            if settings.watermarkCustomColorHex == nil && settings.watermarkColor == color {
-                                Image(systemName: "checkmark")
-                                    .foregroundColor(.blue)
-                                    .font(.system(size: 17, weight: .semibold))
-                            }
-                        }
-                    }
+        ZStack {
+            GlassBackdrop()
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 18) {
+                    presetSection
+                    customSection
+                    previewSection
                 }
-            }
-
-            Section(header: Text("自定义颜色"),
-                    footer: Text("选好任意颜色后水印立即生效；点按上方任一预设即可恢复。")) {
-                ColorPicker("选择水印颜色", selection: customColorBinding, supportsOpacity: false)
-                if settings.watermarkCustomColorHex != nil {
-                    Button("恢复为预设颜色") {
-                        settings.watermarkCustomColorHex = nil
-                    }
-                }
-            }
-
-            Section(header: Text("效果预览")) {
-                WatermarkPreview()
-                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-                    .listRowBackground(Color.clear)
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 30)
             }
         }
-        .listStyle(.insetGrouped)
         .navigationTitle("水印文字颜色")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var presetSection: some View {
+        GlassSection(title: "预设颜色", footer: nil) {
+            ForEach(SettingsManager.WatermarkColor.allCases) { color in
+                if color.id != SettingsManager.WatermarkColor.allCases.first?.id { GlassDivider() }
+                Button {
+                    settings.watermarkColor = color
+                    settings.watermarkCustomColorHex = nil
+                } label: {
+                    HStack(spacing: 12) {
+                        Circle()
+                            .fill(Color(uiColor: color.uiColor))
+                            .frame(width: 22, height: 22)
+                            .overlay(Circle().stroke(Color.white.opacity(0.45), lineWidth: 1))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(color.rawValue)
+                                .font(.system(size: 15.5, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.95))
+                            Text(color.description)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Color.white.opacity(0.55))
+                        }
+                        Spacer(minLength: 6)
+                        if settings.watermarkCustomColorHex == nil && settings.watermarkColor == color {
+                            GlassCheckmark()
+                        }
+                    }
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var customSection: some View {
+        GlassSection(title: "自定义颜色", footer: "选好任意颜色后水印立即生效；点按上方任一预设即可恢复。") {
+            VStack(spacing: 0) {
+                ColorPicker(selection: customColorBinding, supportsOpacity: false) {
+                    Text("选择水印颜色")
+                        .font(.system(size: 15.5, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.95))
+                }
+                .padding(.vertical, 12)
+
+                if settings.watermarkCustomColorHex != nil {
+                    GlassDivider()
+                    Button {
+                        settings.watermarkCustomColorHex = nil
+                    } label: {
+                        Text("恢复为预设颜色")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Color(red: 0.45, green: 0.68, blue: 1.0))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 14)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var previewSection: some View {
+        GlassSection(title: "效果预览", footer: nil) {
+            WatermarkPreview()
+                .padding(.vertical, 12)
+        }
     }
 
     /// ColorPicker 需要 Color 绑定，这里与存储的 16 进制互相转换
