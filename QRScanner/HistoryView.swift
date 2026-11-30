@@ -7,6 +7,7 @@
 
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct HistoryView: View {
     @Environment(\.dismiss) private var dismiss
@@ -320,6 +321,9 @@ struct DataExportView: View {
     @State private var showCopied = false
     @State private var importMessage = ""
     @State private var showImportAlert = false
+    @State private var showBackupShare = false
+    @State private var backupFileURL: URL?
+    @State private var showBackupImporter = false
 
     private let brandMapKey = "vin_brand_map"
 
@@ -696,7 +700,17 @@ struct DataExportView: View {
             }
 
             Section(header: Text("iCloud 备份"),
-                    footer: Text(backup.summaryText + "。开启后每次记录变化都会自动备份一份快照；iCloud 未登录时快照会存在 App 内，随 iPhone 备份一起进 iCloud。")) {
+                    footer: Text(backup.summaryText + "。自签安装没有 iCloud 权限时，云端备份只留在本机、重装即丢；这种情况请用「导出备份文件」存到『文件』App，重装后再用「从文件恢复」导回来。")) {
+                if !backup.cloudAvailable {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.orange)
+                        Text("当前安装没有 iCloud 权限（未签 iCloud 能力时常见），二维码云端同步不可用。请用下面的「导出备份文件」做离线备份。")
+                            .font(.system(size: 12))
+                            .foregroundColor(.secondary)
+                    }
+                }
+
                 Toggle(isOn: $settings.iCloudAutoBackup) {
                     HStack(spacing: 12) {
                         Image(systemName: "icloud.and.arrow.up")
@@ -732,6 +746,24 @@ struct DataExportView: View {
                 } label: {
                     Label("从 iCloud 恢复", systemImage: "icloud.and.arrow.down")
                 }
+
+                Button {
+                    if let url = backup.makeBackupFile() {
+                        backupFileURL = url
+                        showBackupShare = true
+                    } else {
+                        importMessage = "备份文件生成失败，请稍后重试"
+                        showImportAlert = true
+                    }
+                } label: {
+                    Label("导出备份文件", systemImage: "square.and.arrow.up")
+                }
+
+                Button {
+                    showBackupImporter = true
+                } label: {
+                    Label("从文件恢复", systemImage: "folder")
+                }
             }
         }
         .listStyle(.insetGrouped)
@@ -742,6 +774,36 @@ struct DataExportView: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(importMessage)
+        }
+        .sheet(isPresented: $showBackupShare) {
+            if let url = backupFileURL {
+                ShareSheet(items: [url])
+            }
+        }
+        .fileImporter(isPresented: $showBackupImporter,
+                      allowedContentTypes: [.json, .data],
+                      allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                guard let data = try? Data(contentsOf: url) else {
+                    importMessage = "文件读取失败，请确认是导出的 JSON 备份"
+                    showImportAlert = true
+                    return
+                }
+                if let outcome = backup.importBackupData(data) {
+                    loadBrands()
+                    importMessage = "从文件恢复完成：新增 \(outcome.added) 条记录、\(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置，备份文件共 \(outcome.total) 条"
+                } else {
+                    importMessage = "这个文件不是本 App 的备份格式"
+                }
+                showImportAlert = true
+            case .failure(let error):
+                importMessage = "选择文件失败：\(error.localizedDescription)"
+                showImportAlert = true
+            }
         }
         .overlay {
             if showCopied {
@@ -756,4 +818,15 @@ struct DataExportView: View {
         }
     }
 
+}
+
+// MARK: - 系统分享面板（导出备份文件用）
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
