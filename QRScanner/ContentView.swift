@@ -1081,8 +1081,8 @@ enum SettingsAppearance: String, CaseIterable, Identifiable {
 /// 明暗两套配色：浅色下用深墨字 + 白色高光边，深色下用白字 + 白色透光边
 enum GlassTone {
     static func base(_ dark: Bool) -> Color {
-        dark ? Color(red: 0.043, green: 0.051, blue: 0.078)
-             : Color(red: 0.949, green: 0.957, blue: 0.976)
+        dark ? Color(red: 0.035, green: 0.035, blue: 0.045)
+             : Color(red: 0.965, green: 0.965, blue: 0.975)
     }
 
     static func title(_ dark: Bool) -> Color {
@@ -1127,28 +1127,33 @@ struct GlassBackdrop: View {
 
     var body: some View {
         ZStack {
-            GlassTone.base(dark)
+            LinearGradient(
+                colors: dark
+                    ? [Color(red: 0.055, green: 0.055, blue: 0.065),
+                       Color(red: 0.015, green: 0.015, blue: 0.022)]
+                    : [Color(red: 0.972, green: 0.972, blue: 0.980),
+                       Color(red: 0.925, green: 0.928, blue: 0.945)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
             Circle()
-                .fill(Color(red: 0.28, green: 0.38, blue: 0.98).opacity(dark ? 0.50 : 0.20))
-                .frame(width: 340, height: 340)
-                .blur(radius: 110)
-                .offset(x: -130, y: -270)
+                .fill(Color(red: 0.36, green: 0.55, blue: 1.0).opacity(dark ? 0.16 : 0.10))
+                .frame(width: 420, height: 420)
+                .blur(radius: 160)
+                .offset(x: -130, y: -320)
+
             Circle()
-                .fill(Color(red: 0.12, green: 0.78, blue: 0.74).opacity(dark ? 0.32 : 0.18))
-                .frame(width: 320, height: 320)
-                .blur(radius: 120)
-                .offset(x: 150, y: 40)
-            Circle()
-                .fill(Color(red: 0.62, green: 0.32, blue: 0.95).opacity(dark ? 0.30 : 0.16))
-                .frame(width: 300, height: 300)
-                .blur(radius: 120)
-                .offset(x: -80, y: 380)
+                .fill(Color(red: 0.62, green: 0.38, blue: 0.98).opacity(dark ? 0.12 : 0.07))
+                .frame(width: 380, height: 380)
+                .blur(radius: 160)
+                .offset(x: 170, y: 250)
         }
         .ignoresSafeArea()
     }
 }
 
-/// 玻璃卡：磨砂材质 + 斜向高光 + 渐变亮边 + 落影
+/// 玻璃卡：iOS 26 起用原生 glassEffect，其余系统用磨砂材质 + 高光边
 struct GlassCard<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
 
@@ -1160,50 +1165,57 @@ struct GlassCard<Content: View>: View {
 
     private var dark: Bool { scheme == .dark }
 
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 28, style: .continuous)
+    }
+
     private var faceColors: [Color] {
-        dark ? [Color.white.opacity(0.18), Color.white.opacity(0.02)]
-             : [Color.white.opacity(0.72), Color.white.opacity(0.34)]
+        dark ? [Color.white.opacity(0.10), Color.white.opacity(0.015)]
+             : [Color.white.opacity(0.78), Color.white.opacity(0.40)]
     }
 
     private var edgeColors: [Color] {
-        dark ? [Color.white.opacity(0.42), Color.white.opacity(0.06)]
-             : [Color.white.opacity(0.98), Color.black.opacity(0.07)]
+        dark ? [Color.white.opacity(0.30), Color.white.opacity(0.04)]
+             : [Color.white.opacity(0.95), Color.black.opacity(0.05)]
     }
 
     var body: some View {
         VStack(spacing: 0) { content }
-            .padding(.horizontal, 14)
-            .background(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: faceColors,
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(
-                        LinearGradient(
-                            colors: edgeColors,
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
-            )
+            .padding(.horizontal, 16)
+            .background { surface }
+            .overlay { rim }
             .shadow(
-                color: Color.black.opacity(dark ? 0.35 : 0.10),
-                radius: dark ? 18 : 12,
+                color: Color.black.opacity(dark ? 0.45 : 0.07),
+                radius: dark ? 24 : 16,
                 x: 0,
-                y: dark ? 10 : 6
+                y: dark ? 14 : 8
             )
+    }
+
+    @ViewBuilder
+    private var surface: some View {
+        if #available(iOS 26.0, *) {
+            shape
+                .fill(Color.white.opacity(dark ? 0.02 : 0.10))
+                .glassEffect(.regular, in: shape)
+        } else {
+            shape
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    shape.fill(
+                        LinearGradient(colors: faceColors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                    )
+                )
+        }
+    }
+
+    private var rim: some View {
+        shape
+            .strokeBorder(
+                LinearGradient(colors: edgeColors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                lineWidth: 0.9
+            )
+            .allowsHitTesting(false)
     }
 }
 
@@ -1215,22 +1227,31 @@ struct GlassIconBadge: View {
     var body: some View {
         Image(systemName: systemName)
             .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Color.white.opacity(0.96))
-            .frame(width: 32, height: 32)
+            .foregroundStyle(Color.white.opacity(0.97))
+            .frame(width: 30, height: 30)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [tint.opacity(0.92), tint.opacity(0.50)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
+                            colors: [tint.opacity(0.95), tint.opacity(0.62)],
+                            startPoint: .top,
+                            endPoint: .bottom
                         )
                     )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(Color.white.opacity(0.28), lineWidth: 0.8)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.45), Color.white.opacity(0.10)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.8
+                    )
+                    .allowsHitTesting(false)
             )
+            .shadow(color: tint.opacity(0.28), radius: 4, x: 0, y: 2)
     }
 }
 
@@ -1259,15 +1280,15 @@ struct GlassRow<Trailing: View>: View {
     private var dark: Bool { scheme == .dark }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 13) {
             GlassIconBadge(systemName: icon, tint: tint)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 15.5, weight: .semibold))
+                    .font(.system(size: 16.5, weight: .regular))
                     .foregroundStyle(GlassTone.title(dark))
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 12))
+                        .font(.system(size: 12.5))
                         .foregroundStyle(GlassTone.subtitle(dark))
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1275,7 +1296,7 @@ struct GlassRow<Trailing: View>: View {
             Spacer(minLength: 6)
             trailing
         }
-        .padding(.vertical, 11)
+        .padding(.vertical, 13)
         .contentShape(Rectangle())
     }
 }
@@ -1299,15 +1320,15 @@ struct GlassToggleRow: View {
     private var dark: Bool { scheme == .dark }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 13) {
             GlassIconBadge(systemName: icon, tint: tint)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 15.5, weight: .semibold))
+                    .font(.system(size: 16.5, weight: .regular))
                     .foregroundStyle(GlassTone.title(dark))
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 12))
+                        .font(.system(size: 12.5))
                         .foregroundStyle(GlassTone.subtitle(dark))
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1317,7 +1338,7 @@ struct GlassToggleRow: View {
                 .labelsHidden()
                 .tint(Color(red: 0.36, green: 0.62, blue: 1.0))
         }
-        .padding(.vertical, 9)
+        .padding(.vertical, 11)
         .contentShape(Rectangle())
     }
 }
@@ -1338,8 +1359,8 @@ struct GlassDivider: View {
     var body: some View {
         Rectangle()
             .fill(GlassTone.hairline(scheme == .dark))
-            .frame(height: 0.7)
-            .padding(.leading, 44)
+            .frame(height: 0.6)
+            .padding(.leading, 59)
     }
 }
 
@@ -1362,19 +1383,18 @@ struct GlassSection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .tracking(1.4)
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(GlassTone.sectionTitle(dark))
-                .padding(.leading, 8)
+                .padding(.leading, 20)
 
             GlassCard { content }
 
             if let footer, !footer.isEmpty {
                 Text(footer)
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 12))
                     .foregroundStyle(GlassTone.footnote(dark))
-                    .lineSpacing(2)
-                    .padding(.horizontal, 8)
+                    .lineSpacing(2.5)
+                    .padding(.horizontal, 20)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -1413,7 +1433,7 @@ struct SettingsView: View {
             ZStack {
                 GlassBackdrop()
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: 22) {
+                    VStack(spacing: 24) {
                         headerCard
                         appearanceSection
                         ruleSection
@@ -1422,17 +1442,32 @@ struct SettingsView: View {
                         recordSection
                         aboutSection
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 6)
-                    .padding(.bottom, 36)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
+                    .padding(.bottom, 40)
                 }
             }
             .navigationTitle("设置")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("完成") { dismiss() }
-                        .font(.system(size: 15, weight: .semibold))
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(GlassTone.title(dark))
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(.ultraThinMaterial))
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(
+                                        Color.white.opacity(dark ? 0.20 : 0.75),
+                                        lineWidth: 0.8
+                                    )
+                                    .allowsHitTesting(false)
+                            )
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .sheet(isPresented: $showHistory) {
@@ -1455,7 +1490,7 @@ struct SettingsView: View {
         GlassCard {
             HStack(spacing: 14) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    RoundedRectangle(cornerRadius: 17, style: .continuous)
                         .fill(
                             LinearGradient(
                                 colors: [
@@ -1470,15 +1505,16 @@ struct SettingsView: View {
                         .font(.system(size: 24, weight: .semibold))
                         .foregroundStyle(.white)
                 }
-                .frame(width: 54, height: 54)
+                .frame(width: 56, height: 56)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Color.white.opacity(0.28), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 17, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.30), lineWidth: 1)
                 )
+                .shadow(color: Color(red: 0.36, green: 0.50, blue: 1.0).opacity(0.35), radius: 10, x: 0, y: 5)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("扫码识别")
-                        .font(.system(size: 19, weight: .bold))
+                        .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(GlassTone.title(dark))
                     Text(appVersionText)
                         .font(.system(size: 12))
@@ -1486,7 +1522,7 @@ struct SettingsView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, 14)
+            .padding(.vertical, 16)
         }
     }
 
@@ -1502,7 +1538,7 @@ struct SettingsView: View {
                     tint: Color(red: 0.38, green: 0.50, blue: 0.86)
                 )
                 Text("背景模式")
-                    .font(.system(size: 15.5, weight: .semibold))
+                    .font(.system(size: 16.5, weight: .regular))
                     .foregroundStyle(GlassTone.title(dark))
                 Spacer(minLength: 8)
                 Picker("", selection: $appearanceRaw) {
@@ -1851,7 +1887,7 @@ struct WatermarkFontSizeSelectionView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("字号倍率")
-                        .font(.system(size: 15.5, weight: .semibold))
+                        .font(.system(size: 16.5, weight: .regular))
                         .foregroundStyle(GlassTone.title(dark))
                     Spacer()
                     Text(String(format: "×%.2f", settings.watermarkFontScale))
@@ -1951,7 +1987,7 @@ struct WatermarkColorSelectionView: View {
                             .overlay(Circle().stroke(GlassTone.chevron(dark), lineWidth: 1))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(color.rawValue)
-                                .font(.system(size: 15.5, weight: .semibold))
+                                .font(.system(size: 16.5, weight: .regular))
                                 .foregroundStyle(GlassTone.title(dark))
                             Text(color.description)
                                 .font(.system(size: 12))
@@ -1975,7 +2011,7 @@ struct WatermarkColorSelectionView: View {
             VStack(spacing: 0) {
                 ColorPicker(selection: customColorBinding, supportsOpacity: false) {
                     Text("选择水印颜色")
-                        .font(.system(size: 15.5, weight: .semibold))
+                        .font(.system(size: 16.5, weight: .regular))
                         .foregroundStyle(GlassTone.title(dark))
                 }
                 .padding(.vertical, 12)
