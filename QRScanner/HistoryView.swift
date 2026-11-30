@@ -332,6 +332,7 @@ struct DataExportView: View {
         }
     }
     @State private var backupSheet: BackupSheet?
+    @State private var cloudStatus: String?
 
     private let brandMapKey = "vin_brand_map"
 
@@ -721,6 +722,43 @@ struct DataExportView: View {
                 .disabled(exportText.isEmpty)
             }
 
+            Section(header: Text("iCloud 备份"),
+                    footer: Text(CloudBackupManager.shared.isAvailable
+                                 ? "手动备份到你的 iCloud，换机 / 重装后用「从 iCloud 恢复」取回。记录去重合并，不会覆盖本机已有数据。"
+                                 : "当前安装没有 iCloud 权限（侧载自签常见），这一项会提示不可用，请用下面的备份文件。")) {
+                Button {
+                    let result = CloudBackupManager.shared.backupNow()
+                    importMessage = result.message
+                    showImportAlert = true
+                    cloudStatus = CloudBackupManager.shared.lastBackupText
+                } label: {
+                    HStack {
+                        Label("备份到 iCloud", systemImage: "icloud.and.arrow.up")
+                        Spacer()
+                        if let text = cloudStatus {
+                            Text("上次 \(text)")
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+
+                Button {
+                    if let outcome = CloudBackupManager.shared.restoreFromCloud() {
+                        loadBrands()
+                        cloudStatus = CloudBackupManager.shared.lastBackupText
+                        importMessage = "iCloud 恢复完成：云端共 \(outcome.total) 条，新增 \(outcome.added) 条、已存在 \(outcome.duplicates) 条；补回 \(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置"
+                    } else {
+                        importMessage = CloudBackupManager.shared.isAvailable
+                            ? "iCloud 里还没有备份，请先点「备份到 iCloud」"
+                            : "iCloud 不可用：当前安装没有 iCloud 权限，请用「导入备份文件」"
+                    }
+                    showImportAlert = true
+                } label: {
+                    Label("从 iCloud 恢复", systemImage: "icloud.and.arrow.down")
+                }
+            }
+
             Section(header: Text("备份文件"),
                     footer: Text("导出的 JSON 含全部扫描记录、品牌前缀与设置。建议存到「文件」App 或发给自己；换机 / 重装后用「导入备份文件」恢复。")) {
                 Button {
@@ -744,7 +782,10 @@ struct DataExportView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("数据")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { loadBrands() }
+        .onAppear {
+            loadBrands()
+            cloudStatus = CloudBackupManager.shared.lastBackupText
+        }
         .alert("导入结果", isPresented: $showImportAlert) {
             Button("好", role: .cancel) {}
         } message: {
