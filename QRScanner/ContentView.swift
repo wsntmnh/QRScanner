@@ -1299,6 +1299,7 @@ struct GlassBackdrop: View {
     private var dark: Bool { scheme == .dark }
 
     var body: some View {
+        // 用径向渐变换掉大半径 blur：观感一致，但不再每帧做高斯模糊
         ZStack {
             LinearGradient(
                 colors: dark
@@ -1310,17 +1311,29 @@ struct GlassBackdrop: View {
                 endPoint: .bottom
             )
 
-            Circle()
-                .fill(Color(red: 0.36, green: 0.55, blue: 1.0).opacity(dark ? 0.16 : 0.10))
-                .frame(width: 420, height: 420)
-                .blur(radius: 160)
-                .offset(x: -130, y: -320)
+            RadialGradient(
+                colors: [
+                    Color(red: 0.36, green: 0.55, blue: 1.0).opacity(dark ? 0.16 : 0.10),
+                    Color(red: 0.36, green: 0.55, blue: 1.0).opacity(0)
+                ],
+                center: .center,
+                startRadius: 0,
+                endRadius: 210
+            )
+            .frame(width: 420, height: 420)
+            .offset(x: -130, y: -320)
 
-            Circle()
-                .fill(Color(red: 0.62, green: 0.38, blue: 0.98).opacity(dark ? 0.12 : 0.07))
-                .frame(width: 380, height: 380)
-                .blur(radius: 160)
-                .offset(x: 170, y: 250)
+            RadialGradient(
+                colors: [
+                    Color(red: 0.62, green: 0.38, blue: 0.98).opacity(dark ? 0.12 : 0.07),
+                    Color(red: 0.62, green: 0.38, blue: 0.98).opacity(0)
+                ],
+                center: .center,
+                startRadius: 0,
+                endRadius: 190
+            )
+            .frame(width: 380, height: 380)
+            .offset(x: 170, y: 250)
         }
         .ignoresSafeArea()
     }
@@ -1356,13 +1369,26 @@ struct GlassCard<Content: View>: View {
         VStack(spacing: 0) { content }
             .padding(.horizontal, 16)
             .background { surface }
+            .overlay(alignment: .bottom) { bottomShade }
             .overlay { rim }
-            .shadow(
-                color: Color.black.opacity(dark ? 0.45 : 0.07),
-                radius: dark ? 24 : 16,
-                x: 0,
-                y: dark ? 14 : 8
+    }
+
+    /// 底部一层极淡的暗部，替代实时投影（投影在滚动时开销很大）
+    private var bottomShade: some View {
+        LinearGradient(
+            colors: [Color.clear, Color.black.opacity(dark ? 0.22 : 0.035)],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .frame(height: 10)
+        .clipShape(
+            UnevenRoundedRectangle(
+                bottomLeadingRadius: 28,
+                bottomTrailingRadius: 28,
+                style: .continuous
             )
+        )
+        .allowsHitTesting(false)
     }
 
     @ViewBuilder
@@ -1424,7 +1450,7 @@ struct GlassIconBadge: View {
                     )
                     .allowsHitTesting(false)
             )
-            .shadow(color: tint.opacity(0.28), radius: 4, x: 0, y: 2)
+            .shadow(color: tint.opacity(0.18), radius: 2, x: 0, y: 1)
     }
 }
 
@@ -1602,11 +1628,11 @@ struct SettingsView: View {
     private var dark: Bool { scheme == .dark }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ZStack {
                 GlassBackdrop()
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: 24) {
+                    LazyVStack(spacing: 24) {
                         headerCard
                         appearanceSection
                         ruleSection
@@ -1683,7 +1709,7 @@ struct SettingsView: View {
                     RoundedRectangle(cornerRadius: 17, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.30), lineWidth: 1)
                 )
-                .shadow(color: Color(red: 0.36, green: 0.50, blue: 1.0).opacity(0.35), radius: 10, x: 0, y: 5)
+                .shadow(color: Color(red: 0.36, green: 0.50, blue: 1.0).opacity(0.25), radius: 6, x: 0, y: 3)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("扫码识别")
