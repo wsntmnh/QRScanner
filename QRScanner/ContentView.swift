@@ -1440,6 +1440,14 @@ struct SettingsView: View {
             }
         }
         .preferredColorScheme(appearance.colorScheme)
+        // 设置改动也纳入自动备份（此前只有扫码记录变化才触发）
+        .onChange(of: settingsBackupSignature) { _, _ in
+            CloudBackupManager.shared.autoBackup()
+        }
+    }
+
+    private var settingsBackupSignature: [String: String] {
+        settings.exportForBackup()
     }
 
     // MARK: 顶部标题卡
