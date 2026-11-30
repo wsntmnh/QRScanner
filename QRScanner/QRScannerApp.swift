@@ -45,11 +45,47 @@ struct RootView: View {
     }
 }
 
+/// 启动页图标里的光效：白条呼吸 + 青色光带 1.2 秒一轮循环扫过。
+/// 用 TimelineView 按时间算位置，避免 withAnimation(repeatForever) 在部分系统上不跑。
+struct LogoSheen: View {
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            let sweepProgress = t.truncatingRemainder(dividingBy: 1.2) / 1.2
+            let bandX = -175 + 350 * sweepProgress
+            let glow = 0.55 + 0.45 * (0.5 + 0.5 * sin(t * 2 * Double.pi / 1.6))
+
+            ZStack {
+                Capsule()
+                    .fill(Color.white)
+                    .frame(width: 30, height: 2)
+                    .opacity(glow)
+                    .shadow(color: Color.white.opacity(0.6), radius: 4)
+
+                Rectangle()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color.clear,
+                                Color(red: 0.42, green: 0.96, blue: 1.0).opacity(0.85),
+                                Color.clear
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(width: 64, height: 240)
+                    .rotationEffect(.degrees(-30))
+                    .offset(x: bandX)
+                    .blendMode(.plusLighter)
+            }
+        }
+    }
+}
+
 // MARK: - 启动页
 struct LaunchSplashView: View {
     @State private var logoIn = false
-    @State private var sweep = false
-    @State private var breath = false
 
     private let baseColor = Color(red: 0.043, green: 0.051, blue: 0.078)
 
@@ -107,8 +143,6 @@ struct LaunchSplashView: View {
         }
         .task {
             withAnimation(.easeOut(duration: 0.55)) { logoIn = true }
-            withAnimation(.easeInOut(duration: 0.9).delay(0.2)) { sweep = true }
-            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { breath = true }
         }
     }
 
@@ -130,29 +164,8 @@ struct LaunchSplashView: View {
                 .stroke(Color.white, style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
                 .frame(width: 46, height: 46)
 
-            Capsule()
-                .fill(Color.white)
-                .frame(width: 30, height: 2)
-                .opacity(breath ? 1.0 : 0.55)
-                .shadow(color: Color.white.opacity(0.6), radius: 4)
-
-            // 扫过的一道青色光
-            Rectangle()
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color.clear,
-                            Color(red: 0.42, green: 0.96, blue: 1.0).opacity(0.85),
-                            Color.clear
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .frame(width: 64, height: 240)
-                .rotationEffect(.degrees(-30))
-                .offset(x: sweep ? 190 : -190)
-                .blendMode(.plusLighter)
+            // 呼吸光条 + 循环扫过的青色光带（由时间驱动，不会停在半路）
+            LogoSheen()
         }
         .frame(width: 118, height: 118)
         .clipShape(RoundedRectangle(cornerRadius: 27, style: .continuous))
