@@ -104,87 +104,60 @@ struct ContentView: View {
             VStack {
                 Spacer()
 
-                // 对焦方式：自动 / 手动（手动时用滑杆控制焦距）
-                HStack(spacing: 10) {
-                    Button {
-                        if manualFocus {
-                            manualFocus = false
-                            scannerController?.setManualFocus(enabled: false)
-                        } else {
-                            guard let controller = scannerController, controller.supportsManualFocus else {
-                                showError(message: "当前设备不支持手动对焦")
-                                return
+                // 变焦转盘（展开时盖在按钮上方）
+                if showZoomDial && !lensTitles.isEmpty {
+                    ZoomDialView(
+                        stops: dialStops,
+                        mmLabels: mmLabels,
+                        maxZoom: maxStop,
+                        zoom: $zoom,
+                        onLive: { liveZoom($0) },
+                        onEnd: { _ in
+                            snapZoom()
+                            hideDialSoon()
+                        },
+                        onPick: { stop in
+                            zoom = stop
+                            scannerController?.setZoom(stop, switchLens: true)
+                            hideDialSoon()
+                        }
+                    )
+                    .frame(height: 210)
+                    .transition(.opacity)
+                }
+
+                // 手动对焦滑杆（仅手动模式下出现，独占一行，不挤按钮）
+                if manualFocus {
+                    HStack(spacing: 6) {
+                        Text("近")
+                            .font(.system(size: 10))
+                            .foregroundColor(.white.opacity(0.65))
+                        Slider(value: $focusPosition, in: 0...1)
+                            .frame(width: 170)
+                            .tint(.yellow)
+                            .onChange(of: focusPosition) { _, newValue in
+                                scannerController?.setManualFocusPosition(Float(newValue))
                             }
-                            manualFocus = true
-                            controller.setManualFocus(enabled: true)
-                            controller.setManualFocusPosition(Float(focusPosition))
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: manualFocus ? "hand.point.up.left.fill" : "viewfinder")
-                                .font(.system(size: 11))
-                            Text(manualFocus ? "手动" : "自动")
-                                .font(.system(size: 11, weight: .semibold))
-                        }
-                        .foregroundColor(manualFocus ? .yellow : .white)
-                        .padding(.horizontal, 10)
-                        .frame(height: 30)
-                        .background(Capsule().fill(Color.black.opacity(0.4)))
+                        Text("远")
+                            .font(.system(size: 10))
+                            .foregroundColor(.white.opacity(0.65))
                     }
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .background(Capsule().fill(Color.black.opacity(0.4)))
+                    .padding(.bottom, 10)
+                }
 
-                    if manualFocus {
-                        HStack(spacing: 6) {
-                            Text("近")
-                                .font(.system(size: 10))
-                                .foregroundColor(.white.opacity(0.65))
-                            Slider(value: $focusPosition, in: 0...1)
-                                .frame(width: 160)
-                                .tint(.yellow)
-                                .onChange(of: focusPosition) { _, newValue in
-                                    scannerController?.setManualFocusPosition(Float(newValue))
-                                }
-                            Text("远")
-                                .font(.system(size: 10))
-                                .foregroundColor(.white.opacity(0.65))
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(height: 34)
-                        .background(Capsule().fill(Color.black.opacity(0.4)))
+                // 自动对焦 / 变焦 / 微距：三个按钮排成一行
+                HStack(spacing: 10) {
+                    focusButton
+
+                    if !lensTitles.isEmpty {
+                        zoomPill
+                        macroButton
                     }
                 }
-                .padding(.bottom, 10)
-
-                // 变焦：胶囊点按/拖动，展开后是系统相机那种转盘
-                if !lensTitles.isEmpty {
-                    VStack(spacing: 6) {
-                        if showZoomDial {
-                            ZoomDialView(
-                                stops: dialStops,
-                                mmLabels: mmLabels,
-                                maxZoom: maxStop,
-                                zoom: $zoom,
-                                onLive: { liveZoom($0) },
-                                onEnd: { _ in
-                                    snapZoom()
-                                    hideDialSoon()
-                                },
-                                onPick: { stop in
-                                    zoom = stop
-                                    scannerController?.setZoom(stop, switchLens: true)
-                                    hideDialSoon()
-                                }
-                            )
-                            .frame(height: 210)
-                            .transition(.opacity)
-                        }
-
-                        HStack(spacing: 10) {
-                            zoomPill
-                            macroButton
-                        }
-                        .padding(.bottom, 14)
-                    }
-                }
+                .padding(.bottom, 14)
 
                 // 「历史」已移到设置页，底部只保留相册 / 拍照 / 手电筒三个高频操作
                 HStack(spacing: 44) {
@@ -674,6 +647,35 @@ struct ContentView: View {
                         }
                     }
             )
+    }
+
+    /// 对焦方式按钮：自动 / 手动（与变焦、微距同高同一行）
+    private var focusButton: some View {
+        Button {
+            if manualFocus {
+                manualFocus = false
+                scannerController?.setManualFocus(enabled: false)
+            } else {
+                guard let controller = scannerController, controller.supportsManualFocus else {
+                    showError(message: "当前设备不支持手动对焦")
+                    return
+                }
+                manualFocus = true
+                controller.setManualFocus(enabled: true)
+                controller.setManualFocusPosition(Float(focusPosition))
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: manualFocus ? "hand.point.up.left.fill" : "viewfinder")
+                    .font(.system(size: 12))
+                Text(manualFocus ? "手动" : "自动")
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            .foregroundColor(manualFocus ? .yellow : .white)
+            .padding(.horizontal, 12)
+            .frame(height: 38)
+            .background(Capsule().fill(Color.black.opacity(manualFocus ? 0.6 : 0.3)))
+        }
     }
 
     /// 微距按钮：切超广角 + 焦距锁最近
