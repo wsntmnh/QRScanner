@@ -30,6 +30,7 @@ struct RootView: View {
                     .zIndex(10)
             }
         }
+        .preferredColorScheme(showSplash ? .dark : nil)
         .task {
             try? await Task.sleep(nanoseconds: 1_150_000_000)
             withAnimation(.easeInOut(duration: 0.45)) {
