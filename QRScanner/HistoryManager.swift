@@ -62,6 +62,13 @@ class HistoryManager: ObservableObject {
         records = merged
     }
 
+    /// 记录变动后触发一次延迟备份（未开通 iCloud 时只写本机快照）
+    private func didMutate() {
+        DispatchQueue.main.async {
+            CloudBackupManager.shared.autoBackup()
+        }
+    }
+
     // MARK: - 写入
 
     @discardableResult
@@ -69,6 +76,7 @@ class HistoryManager: ObservableObject {
         let record = ScanRecord(content: content, source: source, symbology: symbology, direction: direction)
         records.insert(record, at: 0)
         store.insert(record)
+        didMutate()
         return record.id
     }
 
@@ -79,11 +87,13 @@ class HistoryManager: ObservableObject {
         records[index] = ScanRecord(id: old.id, content: old.content, timestamp: old.timestamp,
                                     source: old.source, symbology: old.symbology, direction: direction)
         store.updateDirection(id: recordID, direction: direction)
+        didMutate()
     }
 
     func removeRecord(id: UUID) {
         records.removeAll { $0.id == id }
         store.delete(id: id)
+        didMutate()
     }
 
     func deleteRecord(_ record: ScanRecord) {
@@ -93,6 +103,7 @@ class HistoryManager: ObservableObject {
     func clearAllRecords() {
         records.removeAll()
         store.deleteAll()
+        didMutate()
     }
 
     // MARK: - 去重判定
