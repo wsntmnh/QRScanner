@@ -521,6 +521,16 @@ struct DataExportView: View {
 
     // MARK: 品牌前缀管理
 
+    private var cloudFooter: String {
+        var text = cloud.isAvailable
+            ? "已连接 iCloud：开启自动备份后，记录变动 1.5 秒后自动上传，换机登录同一 Apple ID 即可恢复。"
+            : "当前签名未含 iCloud 权限：备份仍写入本机快照，恢复也从本机取，换设备取不回来。需要给这个 App ID 开通 iCloud 的 Key-value storage 并重新签名才会跨设备同步。"
+        if let date = cloud.lastBackupText {
+            text += "\n上次备份：\(date)"
+        }
+        return text
+    }
+
     private func loadBrands() {
         let stored = RecordStore.shared.brandMap()
         if !stored.isEmpty {
