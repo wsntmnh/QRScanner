@@ -2331,9 +2331,10 @@ struct ScanLineOverlay: View {
             let phase = (sin(t * Double.pi) + 1) / 2
             let top = region.minY + 10
             let bottom = region.maxY - 10
-            ScanLine(barWidth: screenWidth * 1.3)
+            // 扫描线长度与取景框同宽：两端不超出框边
+            ScanLine(barWidth: region.width)
                 .position(
-                    x: screenWidth / 2,
+                    x: region.midX,
                     y: top + (bottom - top) * phase
                 )
         }
