@@ -1060,24 +1060,86 @@ struct PhotoPreviewView: View {
     }
 }
 
+// MARK: - 设置页外观（跟随系统 / 浅色 / 深色）
+enum SettingsAppearance: String, CaseIterable, Identifiable {
+    case system = "跟随系统"
+    case light = "浅色"
+    case dark = "深色"
+
+    var id: String { rawValue }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
 // MARK: - 液态玻璃外观组件（设置页专用）
-/// 深色玻璃底：底色 + 三团柔光，营造液态玻璃的透光感
+/// 明暗两套配色：浅色下用深墨字 + 白色高光边，深色下用白字 + 白色透光边
+enum GlassTone {
+    static func base(_ dark: Bool) -> Color {
+        dark ? Color(red: 0.043, green: 0.051, blue: 0.078)
+             : Color(red: 0.949, green: 0.957, blue: 0.976)
+    }
+
+    static func title(_ dark: Bool) -> Color {
+        dark ? Color.white.opacity(0.95)
+             : Color(red: 0.09, green: 0.10, blue: 0.13).opacity(0.94)
+    }
+
+    static func subtitle(_ dark: Bool) -> Color {
+        dark ? Color.white.opacity(0.55)
+             : Color(red: 0.09, green: 0.10, blue: 0.13).opacity(0.56)
+    }
+
+    static func sectionTitle(_ dark: Bool) -> Color {
+        dark ? Color.white.opacity(0.50)
+             : Color(red: 0.09, green: 0.10, blue: 0.13).opacity(0.46)
+    }
+
+    static func footnote(_ dark: Bool) -> Color {
+        dark ? Color.white.opacity(0.42)
+             : Color(red: 0.09, green: 0.10, blue: 0.13).opacity(0.46)
+    }
+
+    static func hairline(_ dark: Bool) -> Color {
+        dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07)
+    }
+
+    static func chevron(_ dark: Bool) -> Color {
+        dark ? Color.white.opacity(0.35) : Color.black.opacity(0.26)
+    }
+
+    static func accent(_ dark: Bool) -> Color {
+        dark ? Color(red: 0.42, green: 0.66, blue: 1.0)
+             : Color(red: 0.10, green: 0.42, blue: 0.95)
+    }
+}
+
+/// 玻璃底：底色 + 三团柔光，营造液态玻璃的透光感
 struct GlassBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+
+    private var dark: Bool { scheme == .dark }
+
     var body: some View {
         ZStack {
-            Color(red: 0.043, green: 0.051, blue: 0.078)
+            GlassTone.base(dark)
             Circle()
-                .fill(Color(red: 0.28, green: 0.38, blue: 0.98).opacity(0.50))
+                .fill(Color(red: 0.28, green: 0.38, blue: 0.98).opacity(dark ? 0.50 : 0.20))
                 .frame(width: 340, height: 340)
                 .blur(radius: 110)
                 .offset(x: -130, y: -270)
             Circle()
-                .fill(Color(red: 0.12, green: 0.78, blue: 0.74).opacity(0.32))
+                .fill(Color(red: 0.12, green: 0.78, blue: 0.74).opacity(dark ? 0.32 : 0.18))
                 .frame(width: 320, height: 320)
                 .blur(radius: 120)
                 .offset(x: 150, y: 40)
             Circle()
-                .fill(Color(red: 0.62, green: 0.32, blue: 0.95).opacity(0.30))
+                .fill(Color(red: 0.62, green: 0.32, blue: 0.95).opacity(dark ? 0.30 : 0.16))
                 .frame(width: 300, height: 300)
                 .blur(radius: 120)
                 .offset(x: -80, y: 380)
@@ -1088,10 +1150,24 @@ struct GlassBackdrop: View {
 
 /// 玻璃卡：磨砂材质 + 斜向高光 + 渐变亮边 + 落影
 struct GlassCard<Content: View>: View {
+    @Environment(\.colorScheme) private var scheme
+
     var content: Content
 
     init(@ViewBuilder content: () -> Content) {
         self.content = content()
+    }
+
+    private var dark: Bool { scheme == .dark }
+
+    private var faceColors: [Color] {
+        dark ? [Color.white.opacity(0.18), Color.white.opacity(0.02)]
+             : [Color.white.opacity(0.72), Color.white.opacity(0.34)]
+    }
+
+    private var edgeColors: [Color] {
+        dark ? [Color.white.opacity(0.42), Color.white.opacity(0.06)]
+             : [Color.white.opacity(0.98), Color.black.opacity(0.07)]
     }
 
     var body: some View {
@@ -1104,7 +1180,7 @@ struct GlassCard<Content: View>: View {
                         RoundedRectangle(cornerRadius: 22, style: .continuous)
                             .fill(
                                 LinearGradient(
-                                    colors: [Color.white.opacity(0.18), Color.white.opacity(0.02)],
+                                    colors: faceColors,
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 )
@@ -1115,14 +1191,19 @@ struct GlassCard<Content: View>: View {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .stroke(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.42), Color.white.opacity(0.06)],
+                            colors: edgeColors,
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
                         lineWidth: 1
                     )
             )
-            .shadow(color: Color.black.opacity(0.35), radius: 18, x: 0, y: 10)
+            .shadow(
+                color: Color.black.opacity(dark ? 0.35 : 0.10),
+                radius: dark ? 18 : 12,
+                x: 0,
+                y: dark ? 10 : 6
+            )
     }
 }
 
@@ -1155,6 +1236,8 @@ struct GlassIconBadge: View {
 
 /// 玻璃行（图标 + 标题 + 说明 + 尾部内容）
 struct GlassRow<Trailing: View>: View {
+    @Environment(\.colorScheme) private var scheme
+
     var icon: String
     var tint: Color
     var title: String
@@ -1173,17 +1256,19 @@ struct GlassRow<Trailing: View>: View {
         self.trailing = trailing()
     }
 
+    private var dark: Bool { scheme == .dark }
+
     var body: some View {
         HStack(spacing: 12) {
             GlassIconBadge(systemName: icon, tint: tint)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.system(size: 15.5, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.95))
+                    .foregroundStyle(GlassTone.title(dark))
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.system(size: 12))
-                        .foregroundStyle(Color.white.opacity(0.55))
+                        .foregroundStyle(GlassTone.subtitle(dark))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -1203,11 +1288,15 @@ extension GlassRow where Trailing == EmptyView {
 
 /// 玻璃开关行
 struct GlassToggleRow: View {
+    @Environment(\.colorScheme) private var scheme
+
     var icon: String
     var tint: Color
     var title: String
     var subtitle: String?
     @Binding var isOn: Bool
+
+    private var dark: Bool { scheme == .dark }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -1215,11 +1304,11 @@ struct GlassToggleRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.system(size: 15.5, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.95))
+                    .foregroundStyle(GlassTone.title(dark))
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.system(size: 12))
-                        .foregroundStyle(Color.white.opacity(0.55))
+                        .foregroundStyle(GlassTone.subtitle(dark))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -1234,17 +1323,21 @@ struct GlassToggleRow: View {
 }
 
 struct GlassChevron: View {
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
         Image(systemName: "chevron.right")
             .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(Color.white.opacity(0.35))
+            .foregroundStyle(GlassTone.chevron(scheme == .dark))
     }
 }
 
 struct GlassDivider: View {
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
         Rectangle()
-            .fill(Color.white.opacity(0.08))
+            .fill(GlassTone.hairline(scheme == .dark))
             .frame(height: 0.7)
             .padding(.leading, 44)
     }
@@ -1252,6 +1345,8 @@ struct GlassDivider: View {
 
 /// 分区：小标题 + 玻璃卡 + 脚注
 struct GlassSection<Content: View>: View {
+    @Environment(\.colorScheme) private var scheme
+
     var title: String
     var footer: String?
     var content: Content
@@ -1262,12 +1357,14 @@ struct GlassSection<Content: View>: View {
         self.content = content()
     }
 
+    private var dark: Bool { scheme == .dark }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             Text(title)
                 .font(.system(size: 12, weight: .semibold))
                 .tracking(1.4)
-                .foregroundStyle(Color.white.opacity(0.50))
+                .foregroundStyle(GlassTone.sectionTitle(dark))
                 .padding(.leading, 8)
 
             GlassCard { content }
@@ -1275,12 +1372,23 @@ struct GlassSection<Content: View>: View {
             if let footer, !footer.isEmpty {
                 Text(footer)
                     .font(.system(size: 11.5))
-                    .foregroundStyle(Color.white.opacity(0.42))
+                    .foregroundStyle(GlassTone.footnote(dark))
                     .lineSpacing(2)
                     .padding(.horizontal, 8)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+/// 选中标记
+struct GlassCheckmark: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: 19, weight: .semibold))
+            .foregroundStyle(GlassTone.accent(scheme == .dark))
     }
 }
 
@@ -1290,6 +1398,15 @@ struct SettingsView: View {
     @ObservedObject private var settings = SettingsManager.shared
     @State private var showHistory = false
     @ObservedObject private var historyManager = HistoryManager.shared
+    @Environment(\.colorScheme) private var scheme
+    /// 背景外观：跟随系统 / 浅色 / 深色
+    @AppStorage("settings_appearance") private var appearanceRaw: String = SettingsAppearance.system.rawValue
+
+    private var appearance: SettingsAppearance {
+        SettingsAppearance(rawValue: appearanceRaw) ?? .system
+    }
+
+    private var dark: Bool { scheme == .dark }
 
     var body: some View {
         NavigationView {
@@ -1298,6 +1415,7 @@ struct SettingsView: View {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 22) {
                         headerCard
+                        appearanceSection
                         ruleSection
                         cameraSection
                         watermarkSection
@@ -1321,7 +1439,7 @@ struct SettingsView: View {
                 HistoryView()
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(appearance.colorScheme)
     }
 
     // MARK: 顶部标题卡
@@ -1353,14 +1471,41 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("扫码识别")
                         .font(.system(size: 19, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(GlassTone.title(dark))
                     Text(appVersionText)
                         .font(.system(size: 12))
-                        .foregroundStyle(Color.white.opacity(0.55))
+                        .foregroundStyle(GlassTone.subtitle(dark))
                 }
                 Spacer(minLength: 0)
             }
             .padding(.vertical, 14)
+        }
+    }
+
+    // MARK: 外观
+    private var appearanceSection: some View {
+        GlassSection(
+            title: "外观",
+            footer: "跟随系统时，设置页随 iPhone 的浅色 / 深色模式自动切换；手动选择后固定使用该外观。"
+        ) {
+            HStack(spacing: 12) {
+                GlassIconBadge(
+                    systemName: "circle.lefthalf.filled",
+                    tint: Color(red: 0.38, green: 0.50, blue: 0.86)
+                )
+                Text("背景模式")
+                    .font(.system(size: 15.5, weight: .semibold))
+                    .foregroundStyle(GlassTone.title(dark))
+                Spacer(minLength: 8)
+                Picker("", selection: $appearanceRaw) {
+                    ForEach(SettingsAppearance.allCases) { item in
+                        Text(item.rawValue).tag(item.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 196)
+            }
+            .padding(.vertical, 10)
         }
     }
 
@@ -1447,7 +1592,7 @@ struct SettingsView: View {
                         Circle()
                             .fill(Color(uiColor: settings.resolvedWatermarkColor))
                             .frame(width: 16, height: 16)
-                            .overlay(Circle().stroke(Color.white.opacity(0.45), lineWidth: 1))
+                            .overlay(Circle().stroke(Color.primary.opacity(0.22), lineWidth: 1))
                         GlassChevron()
                     }
                 }
@@ -1511,7 +1656,7 @@ struct SettingsView: View {
             ) {
                 Text(appVersionText)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.55))
+                    .foregroundStyle(GlassTone.subtitle(dark))
             }
 
             GlassDivider()
@@ -1523,7 +1668,7 @@ struct SettingsView: View {
             ) {
                 Text("史冬亮")
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.55))
+                    .foregroundStyle(GlassTone.subtitle(dark))
             }
 
             GlassDivider()
@@ -1541,7 +1686,7 @@ struct SettingsView: View {
                     HStack(spacing: 8) {
                         Text("36882323@qq.com")
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.55))
+                            .foregroundStyle(GlassTone.subtitle(dark))
                         GlassChevron()
                     }
                 }
@@ -1576,6 +1721,9 @@ struct SettingsView: View {
 // MARK: - 照片清晰度选择页面
 struct PhotoQualitySelectionView: View {
     @ObservedObject private var settings = SettingsManager.shared
+    @Environment(\.colorScheme) private var scheme
+
+    private var dark: Bool { scheme == .dark }
 
     var body: some View {
         ZStack {
@@ -1634,18 +1782,12 @@ struct PhotoQualitySelectionView: View {
     }
 }
 
-/// 选中标记
-struct GlassCheckmark: View {
-    var body: some View {
-        Image(systemName: "checkmark.circle.fill")
-            .font(.system(size: 19, weight: .semibold))
-            .foregroundStyle(Color(red: 0.36, green: 0.62, blue: 1.0))
-    }
-}
-
 // MARK: - 水印文字大小选择页面
 struct WatermarkFontSizeSelectionView: View {
     @ObservedObject private var settings = SettingsManager.shared
+    @Environment(\.colorScheme) private var scheme
+
+    private var dark: Bool { scheme == .dark }
 
     var body: some View {
         ZStack {
@@ -1678,10 +1820,10 @@ struct WatermarkFontSizeSelectionView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("\(size.rawValue)字号")
                                 .font(.system(size: previewFontSize(for: size), weight: .semibold))
-                                .foregroundStyle(Color.white.opacity(0.95))
+                                .foregroundStyle(GlassTone.title(dark))
                             Text(size.description)
                                 .font(.system(size: 12))
-                                .foregroundStyle(Color.white.opacity(0.55))
+                                .foregroundStyle(GlassTone.subtitle(dark))
                         }
                         Spacer(minLength: 6)
                         if settings.watermarkFontSize == size {
@@ -1702,11 +1844,11 @@ struct WatermarkFontSizeSelectionView: View {
                 HStack {
                     Text("字号倍率")
                         .font(.system(size: 15.5, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.95))
+                        .foregroundStyle(GlassTone.title(dark))
                     Spacer()
                     Text(String(format: "×%.2f", settings.watermarkFontScale))
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.6))
+                        .foregroundStyle(GlassTone.subtitle(dark))
                         .monospacedDigit()
                 }
                 Slider(value: $settings.watermarkFontScale, in: 0.6...2.0, step: 0.05)
@@ -1718,7 +1860,7 @@ struct WatermarkFontSizeSelectionView: View {
                     Text("更大")
                 }
                 .font(.system(size: 11))
-                .foregroundStyle(Color.white.opacity(0.42))
+                .foregroundStyle(GlassTone.footnote(dark))
             }
             .padding(.vertical, 12)
         }
@@ -1743,7 +1885,7 @@ struct WatermarkFontSizeSelectionView: View {
                     Text("恢复默认（中号 · ×1.00）")
                         .font(.system(size: 15, weight: .medium))
                 }
-                .foregroundStyle(Color(red: 0.45, green: 0.68, blue: 1.0))
+                .foregroundStyle(GlassTone.accent(dark))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 15)
                 .contentShape(Rectangle())
@@ -1764,6 +1906,9 @@ struct WatermarkFontSizeSelectionView: View {
 // MARK: - 水印文字颜色选择页面
 struct WatermarkColorSelectionView: View {
     @ObservedObject private var settings = SettingsManager.shared
+    @Environment(\.colorScheme) private var scheme
+
+    private var dark: Bool { scheme == .dark }
 
     var body: some View {
         ZStack {
@@ -1795,14 +1940,14 @@ struct WatermarkColorSelectionView: View {
                         Circle()
                             .fill(Color(uiColor: color.uiColor))
                             .frame(width: 22, height: 22)
-                            .overlay(Circle().stroke(Color.white.opacity(0.45), lineWidth: 1))
+                            .overlay(Circle().stroke(GlassTone.chevron(dark), lineWidth: 1))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(color.rawValue)
                                 .font(.system(size: 15.5, weight: .semibold))
-                                .foregroundStyle(Color.white.opacity(0.95))
+                                .foregroundStyle(GlassTone.title(dark))
                             Text(color.description)
                                 .font(.system(size: 12))
-                                .foregroundStyle(Color.white.opacity(0.55))
+                                .foregroundStyle(GlassTone.subtitle(dark))
                         }
                         Spacer(minLength: 6)
                         if settings.watermarkCustomColorHex == nil && settings.watermarkColor == color {
@@ -1823,7 +1968,7 @@ struct WatermarkColorSelectionView: View {
                 ColorPicker(selection: customColorBinding, supportsOpacity: false) {
                     Text("选择水印颜色")
                         .font(.system(size: 15.5, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.95))
+                        .foregroundStyle(GlassTone.title(dark))
                 }
                 .padding(.vertical, 12)
 
@@ -1834,7 +1979,7 @@ struct WatermarkColorSelectionView: View {
                     } label: {
                         Text("恢复为预设颜色")
                             .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Color(red: 0.45, green: 0.68, blue: 1.0))
+                            .foregroundStyle(GlassTone.accent(dark))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.vertical, 14)
                             .contentShape(Rectangle())
