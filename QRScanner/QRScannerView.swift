@@ -316,31 +316,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     // MARK: - 镜头切换（后置多档）
-    /// 选择某个后置档位（0.5x / 1x / 2x / 3x）
-    func selectRearLens(index: Int) {
-        guard index >= 0, index < rearLenses.count else { return }
-        let target = rearLenses[index].device
-        // 手动选档位视为退出微距（微距会占用超广角并放大）
-        if isMacroMode {
-            isMacroMode = false
-            DispatchQueue.main.async { [weak self] in
-                self?.onMacroStateChanged?(false, self?.isManualFocus ?? false, self?.manualFocusPosition ?? 0.5)
-            }
-        }
-        currentRearIndex = index
-        absoluteZoom = rearLenses[index].zoom
-        notifyZoom()
-        if target != device {
-            switchCamera(to: target)
-        } else {
-            // 已经在该档位，只需同步 UI 选中态
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                self.onLensesChanged?(self.rearLenses.map { $0.title }, index)
-            }
-        }
-    }
-
     /// 重建相机输入：移除旧 input → 添加新 input → 重新求可用码制交集
     /// completion 在会话配置完成后回调，参数为真正生效的设备（失败时可能是回滚的原设备）
     private func switchCamera(to newDevice: AVCaptureDevice, completion: ((AVCaptureDevice) -> Void)? = nil) {
