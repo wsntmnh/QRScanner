@@ -84,6 +84,8 @@ struct ContentView: View {
             GeometryReader { geo in
                 let rect = scanRegionRect(in: geo.size)
                 ZStack(alignment: .topLeading) {
+                    // 框外做磨砂玻璃：只有取景框内保持通透
+                    ScanGlassScrim(region: rect)
                     ScanFrameOverlay(region: rect)
                     ScanLineOverlay(region: rect, screenWidth: geo.size.width)
                 }
@@ -2340,18 +2342,56 @@ struct ScanLineOverlay: View {
 }
 
 // MARK: - 取景框四角
+// MARK: - 框外磨砂玻璃
+struct ScanGlassScrim: View {
+    var region: CGRect
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            // 毛玻璃材质：只保留框外的部分
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .mask(ScanHole(region: region).fill(style: FillStyle(eoFill: true)))
+
+            // 再压一层暗色，让框内明显更亮，和系统相机的取景框观感一致
+            LinearGradient(
+                colors: [Color.black.opacity(0.42), Color.black.opacity(0.22), Color.black.opacity(0.46)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .mask(ScanHole(region: region).fill(style: FillStyle(eoFill: true)))
+
+            // 框边一圈柔光，玻璃与取景框的过渡
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.white.opacity(0.22), lineWidth: 1)
+                .frame(width: region.width, height: region.height)
+                .shadow(color: Color.black.opacity(0.35), radius: 10)
+                .offset(x: region.minX, y: region.minY)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// 全屏矩形挖掉取景框（偶奇填充）
+struct ScanHole: Shape {
+    var region: CGRect
+    var cornerRadius: CGFloat = 16
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.addRect(rect)
+        guard region.width > 2, region.height > 2 else { return path }
+        path.addRoundedRect(in: region, cornerSize: CGSize(width: cornerRadius, height: cornerRadius))
+        return path
+    }
+}
+
 struct ScanFrameOverlay: View {
     var region: CGRect
 
     var body: some View {
         Canvas { ctx, _ in
             guard region.width > 2, region.height > 2 else { return }
-            // 极淡整框，提示可识别范围
-            ctx.stroke(
-                Path(roundedRect: region, cornerRadius: 16),
-                with: .color(.white.opacity(0.13)),
-                style: StrokeStyle(lineWidth: 1)
-            )
             // 四角加粗的 L 形角标
             let arm: CGFloat = min(28, min(region.width, region.height) * 0.12)
             var corners = Path()
