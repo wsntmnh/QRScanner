@@ -154,6 +154,7 @@ class SettingsManager: ObservableObject {
     @Published var autoSavePhoto: Bool {
         didSet {
             UserDefaults.standard.set(autoSavePhoto, forKey: autoSavePhotoKey)
+            markSettingsChanged()
         }
     }
     
@@ -168,24 +169,28 @@ class SettingsManager: ObservableObject {
     @Published var recognizeAnyCode: Bool {
         didSet {
             UserDefaults.standard.set(recognizeAnyCode, forKey: recognizeAnyCodeKey)
+            markSettingsChanged()
         }
     }
 
     @Published var playShutterSound: Bool {
         didSet {
             UserDefaults.standard.set(playShutterSound, forKey: playShutterSoundKey)
+            markSettingsChanged()
         }
     }
     
     @Published var photoQuality: PhotoQuality {
         didSet {
             UserDefaults.standard.set(photoQuality.rawValue, forKey: photoQualityKey)
+            markSettingsChanged()
         }
     }
 
     @Published var watermarkFontSize: WatermarkFontSize {
         didSet {
             UserDefaults.standard.set(watermarkFontSize.rawValue, forKey: watermarkFontSizeKey)
+            markSettingsChanged()
         }
     }
 
@@ -193,6 +198,7 @@ class SettingsManager: ObservableObject {
     @Published var showLocationInWatermark: Bool {
         didSet {
             UserDefaults.standard.set(showLocationInWatermark, forKey: showLocationInWatermarkKey)
+            markSettingsChanged()
         }
     }
     
@@ -200,6 +206,7 @@ class SettingsManager: ObservableObject {
     @Published var watermarkColor: WatermarkColor {
         didSet {
             UserDefaults.standard.set(watermarkColor.rawValue, forKey: watermarkColorKey)
+            markSettingsChanged()
         }
     }
 
@@ -207,6 +214,7 @@ class SettingsManager: ObservableObject {
     @Published var watermarkFontScale: Double {
         didSet {
             UserDefaults.standard.set(watermarkFontScale, forKey: watermarkFontScaleKey)
+            markSettingsChanged()
         }
     }
 
@@ -218,7 +226,98 @@ class SettingsManager: ObservableObject {
             } else {
                 UserDefaults.standard.removeObject(forKey: watermarkCustomColorKey)
             }
+            markSettingsChanged()
         }
+    }
+
+    // MARK: - 设置项进 iCloud 备份
+
+    /// 参与云端备份的设置键。iCloud 自动备份开关本身不放进去，
+    /// 否则恢复出来的「关闭」会把备份功能一起关掉
+    var backupSettingKeys: [String] {
+        [autoSavePhotoKey, playShutterSoundKey, photoQualityKey, watermarkFontSizeKey,
+         showLocationInWatermarkKey, watermarkColorKey, watermarkFontScaleKey,
+         watermarkCustomColorKey, recognizeAnyCodeKey]
+    }
+
+    /// 本机是否已有用户设置过（全新安装时这些键都不存在）
+    var hasLocalSettings: Bool {
+        backupSettingKeys.contains { UserDefaults.standard.object(forKey: $0) != nil }
+    }
+
+    /// 导出成「类型前缀 + 值」的字符串字典，方便塞进 JSON 快照
+    func exportForBackup() -> [String: String] {
+        var result: [String: String] = [:]
+        for key in backupSettingKeys {
+            guard let value = UserDefaults.standard.object(forKey: key) else { continue }
+            switch value {
+            case let flag as Bool:
+                result[key] = "b:" + (flag ? "1" : "0")
+            case let number as Double:
+                result[key] = "d:\(number)"
+            case let integer as Int:
+                result[key] = "i:\(integer)"
+            case let text as String:
+                result[key] = "s:" + text
+            default:
+                break
+            }
+        }
+        return result
+    }
+
+    /// 从云端快照写回本机，并把内存里的值刷新一遍（界面立刻生效）
+    func applyFromBackup(_ values: [String: String]) {
+        guard !values.isEmpty else { return }
+        let defaults = UserDefaults.standard
+        for (key, raw) in values {
+            guard raw.count >= 2, let kind = raw.first else { continue }
+            let body = String(raw.dropFirst(2))
+            switch kind {
+            case "b": defaults.set(body == "1", forKey: key)
+            case "d": if let v = Double(body) { defaults.set(v, forKey: key) }
+            case "i": if let v = Int(body) { defaults.set(v, forKey: key) }
+            case "s":
+                if body.isEmpty {
+                    defaults.removeObject(forKey: key)
+                } else {
+                    defaults.set(body, forKey: key)
+                }
+            default: break
+            }
+        }
+        reloadFromDefaults()
+    }
+
+    /// 把 UserDefaults 里的值重新读进 @Published 属性
+    func reloadFromDefaults() {
+        let defaults = UserDefaults.standard
+        autoSavePhoto = defaults.bool(forKey: autoSavePhotoKey)
+        playShutterSound = defaults.object(forKey: playShutterSoundKey) as? Bool ?? true
+        iCloudAutoBackup = defaults.object(forKey: iCloudAutoBackupKey) as? Bool ?? true
+        recognizeAnyCode = defaults.object(forKey: recognizeAnyCodeKey) as? Bool ?? true
+        showLocationInWatermark = defaults.object(forKey: showLocationInWatermarkKey) as? Bool ?? false
+        if let value = defaults.string(forKey: photoQualityKey),
+           let quality = PhotoQuality.allCases.first(where: { $0.rawValue == value }) {
+            photoQuality = quality
+        }
+        if let value = defaults.string(forKey: watermarkFontSizeKey),
+           let size = WatermarkFontSize.allCases.first(where: { $0.rawValue == value }) {
+            watermarkFontSize = size
+        }
+        if let value = defaults.string(forKey: watermarkColorKey),
+           let color = WatermarkColor.allCases.first(where: { $0.rawValue == value }) {
+            watermarkColor = color
+        }
+        if defaults.object(forKey: watermarkFontScaleKey) != nil {
+            watermarkFontScale = defaults.double(forKey: watermarkFontScaleKey)
+        }
+        watermarkCustomColorHex = defaults.string(forKey: watermarkCustomColorKey)
+    }
+
+    /// 设置改动后同步进 iCloud 快照（3 秒合并写入）
+    private func markSettingsChanged() {
+        ICloudBackupManager.shared.scheduleAutoBackup()
     }
 
     /// 绘制水印时真正使用的颜色：自定义色优先，否则用预设色
