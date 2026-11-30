@@ -18,11 +18,18 @@ struct QRScannerApp: App {
 
 /// 根视图：先显示启动页，淡出后交给主界面
 struct RootView: View {
+    /// 启动页停留时长
+    private let splashHold: Double = 1.15
+    /// 淡出时长
+    private let splashFade: Double = 0.45
+
     @State private var showSplash = true
+    /// 启动期（停留 + 淡出）内不识别
+    @State private var isLaunching = true
 
     var body: some View {
         ZStack {
-            ContentView()
+            ContentView(isLaunching: isLaunching)
 
             if showSplash {
                 LaunchSplashView()
@@ -32,10 +39,13 @@ struct RootView: View {
         }
         .preferredColorScheme(showSplash ? .dark : nil)
         .task {
-            try? await Task.sleep(nanoseconds: 1_150_000_000)
-            withAnimation(.easeInOut(duration: 0.45)) {
+            try? await Task.sleep(nanoseconds: UInt64(splashHold * 1_000_000_000))
+            withAnimation(.easeInOut(duration: splashFade)) {
                 showSplash = false
             }
+            // 等淡出结束再放开识别，启动页划过时不会误扫
+            try? await Task.sleep(nanoseconds: UInt64(splashFade * 1_000_000_000))
+            isLaunching = false
         }
     }
 }
