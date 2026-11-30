@@ -153,6 +153,7 @@ class SettingsManager: ObservableObject {
     @Published var autoSavePhoto: Bool {
         didSet {
             UserDefaults.standard.set(autoSavePhoto, forKey: autoSavePhotoKey)
+            markSettingsChanged()
         }
     }
     
@@ -160,24 +161,28 @@ class SettingsManager: ObservableObject {
     @Published var recognizeAnyCode: Bool {
         didSet {
             UserDefaults.standard.set(recognizeAnyCode, forKey: recognizeAnyCodeKey)
+            markSettingsChanged()
         }
     }
 
     @Published var playShutterSound: Bool {
         didSet {
             UserDefaults.standard.set(playShutterSound, forKey: playShutterSoundKey)
+            markSettingsChanged()
         }
     }
     
     @Published var photoQuality: PhotoQuality {
         didSet {
             UserDefaults.standard.set(photoQuality.rawValue, forKey: photoQualityKey)
+            markSettingsChanged()
         }
     }
 
     @Published var watermarkFontSize: WatermarkFontSize {
         didSet {
             UserDefaults.standard.set(watermarkFontSize.rawValue, forKey: watermarkFontSizeKey)
+            markSettingsChanged()
         }
     }
 
@@ -185,6 +190,7 @@ class SettingsManager: ObservableObject {
     @Published var showLocationInWatermark: Bool {
         didSet {
             UserDefaults.standard.set(showLocationInWatermark, forKey: showLocationInWatermarkKey)
+            markSettingsChanged()
         }
     }
     
@@ -192,6 +198,7 @@ class SettingsManager: ObservableObject {
     @Published var watermarkColor: WatermarkColor {
         didSet {
             UserDefaults.standard.set(watermarkColor.rawValue, forKey: watermarkColorKey)
+            markSettingsChanged()
         }
     }
 
@@ -199,6 +206,7 @@ class SettingsManager: ObservableObject {
     @Published var watermarkFontScale: Double {
         didSet {
             UserDefaults.standard.set(watermarkFontScale, forKey: watermarkFontScaleKey)
+            markSettingsChanged()
         }
     }
 
@@ -210,6 +218,7 @@ class SettingsManager: ObservableObject {
             } else {
                 UserDefaults.standard.removeObject(forKey: watermarkCustomColorKey)
             }
+            markSettingsChanged()
         }
     }
 
@@ -252,6 +261,8 @@ class SettingsManager: ObservableObject {
     /// 从云端快照写回本机，并把内存里的值刷新一遍（界面立刻生效）
     func applyFromBackup(_ values: [String: String]) {
         guard !values.isEmpty else { return }
+        isRestoring = true
+        defer { isRestoring = false }
         let defaults = UserDefaults.standard
         for (key, raw) in values {
             guard raw.count >= 2, let kind = raw.first else { continue }
@@ -295,6 +306,16 @@ class SettingsManager: ObservableObject {
             watermarkFontScale = defaults.double(forKey: watermarkFontScaleKey)
         }
         watermarkCustomColorHex = defaults.string(forKey: watermarkCustomColorKey)
+    }
+
+    /// 设置改动后同步进 iCloud 快照（异步派发，避免属性赋值过程中反向访问单例）
+    private var isRestoring = false
+
+    private func markSettingsChanged() {
+        guard !isRestoring else { return }
+        DispatchQueue.main.async {
+            CloudBackupManager.shared.scheduleAutoBackup()
+        }
     }
 
     /// 绘制水印时真正使用的颜色：自定义色优先，否则用预设色
