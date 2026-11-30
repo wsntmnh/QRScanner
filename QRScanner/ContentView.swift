@@ -47,6 +47,7 @@ struct ContentView: View {
     @State private var pendingDirectionRecordID: UUID?
     @State private var pendingDirectionText: String?
     @State private var pendingPhoto: UIImage?
+    @State private var pendingRawPhoto: UIImage?
     @State private var showDirectionPicker = false
     /// 识别成功后立刻展示的照片（成功遮罩 / 方向选择里都显示）
     @State private var scanThumb: UIImage?
@@ -616,14 +617,26 @@ struct ContentView: View {
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             showError(message: "该车架号 5 分钟内已记过\(direction?.rawValue ?? "")，未重复添加（已复制到剪贴板）")
         }
+        let chosenTitle = direction?.rawValue
+        let contentForWatermark = pendingDirectionText
+
         withAnimation { showDirectionPicker = false }
         pendingDirectionRecordID = nil
         pendingDirectionText = nil
         captureForThumbOnly = false
 
-        // 自动拍照模式下照片已拍好，选完方向再进预览
+        // 自动拍照模式下照片已拍好：用原图按选定的入库/出库重绘水印再进预览
+        if let raw = pendingRawPhoto, pendingPhoto != nil {
+            pendingRawPhoto = nil
+            if let redone = scannerController?.watermarked(raw, content: contentForWatermark, direction: chosenTitle) {
+                pendingPhoto = nil
+                showPreviewPhoto(redone)
+                return
+            }
+        }
         if let image = pendingPhoto {
             pendingPhoto = nil
+            pendingRawPhoto = nil
             showPreviewPhoto(image)
         }
     }
@@ -687,6 +700,7 @@ struct ContentView: View {
         pendingDirectionRecordID = nil
         pendingDirectionText = nil
         pendingPhoto = nil
+        pendingRawPhoto = nil
         captureForThumbOnly = false
         scanThumb = nil
         successMessage = ""
@@ -702,6 +716,7 @@ struct ContentView: View {
     // MARK: - 照片拍摄完成，显示预览
     private func handlePhotoCaptured(image: UIImage) {
         scanThumb = image
+        pendingRawPhoto = scannerController?.lastProcessedImage
         // 只为展示拍的一张：不弹预览
         if captureForThumbOnly {
             captureForThumbOnly = false
@@ -744,6 +759,7 @@ struct ContentView: View {
         // 拍照失败不能让入库/出库选择丢在路上
         if pendingDirectionRecordID != nil {
             pendingPhoto = nil
+            pendingRawPhoto = nil
             withAnimation { showDirectionPicker = true }
         }
         showError(message: message)
