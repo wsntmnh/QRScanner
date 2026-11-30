@@ -57,6 +57,9 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     private var currentRearIndex = 0
     /// 镜头列表/选中项发生变化时回调给 SwiftUI
     var onLensesChanged: (([String], Int) -> Void)?
+    /// 当前绝对倍率（以 1x 广角为 1）：连续变焦、切换档位时回调
+    private(set) var absoluteZoom: CGFloat = 1
+    var onZoomChanged: ((CGFloat) -> Void)?
     /// 串行化会话重配置，避免多次快速切换互相打断
     private let sessionQueue = DispatchQueue(label: "com.shidongliang.qrscanner.session", qos: .userInitiated)
 
@@ -258,6 +261,54 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         }
     }
 
+    // MARK: - 连续变焦（和系统相机一样的绝对倍率）
+    /// 设置绝对倍率：0.5x~12x。switchLens = false 时只在当前镜头上做数码变焦
+    /// （拖动过程中用，避免频繁切换设备卡顿），松手时再传 true 跨镜头切换。
+    func setZoom(_ target: CGFloat, switchLens: Bool = true) {
+        guard let currentDevice = device else { return }
+        let desired = min(max(target, 0.5), 12)
+        let baseZoom = lensZoom(for: currentDevice)
+
+        if switchLens, let lens = lensFor(absolute: desired), lens.device != currentDevice {
+            switchCamera(to: lens.device) { [weak self] applied in
+                guard let self else { return }
+                let base = self.lensZoom(for: applied)
+                self.absoluteZoom = desired
+                self.applyZoom(desired / base, on: applied)
+                self.applyFocusMode(on: applied)
+                DispatchQueue.main.async {
+                    self.currentRearIndex = self.rearLenses.firstIndex { $0.device == applied } ?? self.currentRearIndex
+                    self.onLensesChanged?(self.rearLenses.map { $0.title }, self.currentRearIndex)
+                    self.onZoomChanged?(self.absoluteZoom)
+                }
+            }
+            return
+        }
+
+        absoluteZoom = desired
+        applyZoom(desired / baseZoom, on: currentDevice)
+        notifyZoom()
+    }
+
+    private func notifyZoom() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.onZoomChanged?(self.absoluteZoom)
+        }
+    }
+
+    /// 某个设备对应的绝对倍率（0.5 / 1 / 3 …），不在列表里按广角算
+    private func lensZoom(for device: AVCaptureDevice?) -> CGFloat {
+        guard let device else { return 1 }
+        return rearLenses.first { $0.device == device }?.zoom ?? 1
+    }
+
+    /// 目标倍率应该用哪颗镜头：取不超过目标的最高档
+    private func lensFor(absolute: CGFloat) -> (title: String, device: AVCaptureDevice, zoom: CGFloat)? {
+        guard !rearLenses.isEmpty else { return nil }
+        return rearLenses.last { $0.zoom <= absolute + 0.001 } ?? rearLenses.first
+    }
+
     // MARK: - 镜头切换（后置多档）
     /// 选择某个后置档位（0.5x / 1x / 2x / 3x）
     func selectRearLens(index: Int) {
@@ -271,6 +322,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             }
         }
         currentRearIndex = index
+        absoluteZoom = rearLenses[index].zoom
+        notifyZoom()
         if target != device {
             switchCamera(to: target)
         } else {
@@ -455,7 +508,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     private func applyZoom(_ factor: CGFloat, on device: AVCaptureDevice) {
         do {
             try device.lockForConfiguration()
-            let maxZoom = min(device.activeFormat.videoMaxZoomFactor, 8)
+            let maxZoom = min(device.activeFormat.videoMaxZoomFactor, 12)
             let minZoom = device.minAvailableVideoZoomFactor
             device.videoZoomFactor = min(max(factor, minZoom), maxZoom)
             device.unlockForConfiguration()
@@ -602,7 +655,10 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
                 self.addTapToFocus()
 
                 // 告诉 UI：当前设备支持哪些档位
+                self.absoluteZoom = self.rearLenses.indices.contains(self.currentRearIndex)
+                    ? self.rearLenses[self.currentRearIndex].zoom : 1
                 self.onLensesChanged?(self.rearLenses.map { $0.title }, self.currentRearIndex)
+                self.onZoomChanged?(self.absoluteZoom)
             }
 
             session.startRunning()
