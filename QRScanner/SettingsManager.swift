@@ -419,3 +419,41 @@ extension UIColor {
         )
     }
 }
+
+
+// MARK: - 外观（跟随系统 / 浅色 / 深色）
+/// SwiftUI 的 preferredColorScheme(nil) 在 sheet 里经常“退不回去”：
+/// 选过浅色/深色再切回跟随系统时，弹层仍停在上一套配色，系统外观变化也传不进来。
+/// 直接把设置落到窗口的 overrideUserInterfaceStyle 上最可靠，且全 App 生效。
+enum AppearanceController {
+    static let key = "settings_appearance"
+
+    static var current: SettingsAppearance {
+        let raw = UserDefaults.standard.string(forKey: key) ?? SettingsAppearance.system.rawValue
+        return SettingsAppearance(rawValue: raw) ?? .system
+    }
+
+    static func apply(_ appearance: SettingsAppearance) {
+        switch appearance {
+        case .system: apply(.unspecified)
+        case .light: apply(.light)
+        case .dark: apply(.dark)
+        }
+    }
+
+    static func apply(_ style: UIUserInterfaceStyle) {
+        let work = {
+            for scene in UIApplication.shared.connectedScenes {
+                guard let windowScene = scene as? UIWindowScene else { continue }
+                for window in windowScene.windows {
+                    window.overrideUserInterfaceStyle = style
+                }
+            }
+        }
+        if Thread.isMainThread {
+            work()
+        } else {
+            DispatchQueue.main.async(execute: work)
+        }
+    }
+}
