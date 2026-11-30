@@ -25,6 +25,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     private let scanCooldown: TimeInterval = 1.5
     private var device: AVCaptureDevice?
     private var pendingWatermarkContent: String?
+    /// 最近一张照片的原始图（未加水印）：选完入库/出库后用它重绘水印
+    private(set) var lastProcessedImage: UIImage?
     /// 用户当前想要的手电筒状态（用于停工/换镜头/拍照后把状态与 UI 对齐）
     private var desiredTorchOn = false
 
@@ -921,8 +923,9 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
         // 按“照片清晰度”档位缩放 + 锐化：保持原始宽高比，不再把画面硬拉伸成固定尺寸
         let processedImage = SettingsManager.shared.processPhoto(image)
+        lastProcessedImage = processedImage
 
-        let watermarkedImage = addWatermark(to: processedImage, content: pendingWatermarkContent)
+        let watermarkedImage = watermarked(processedImage, content: pendingWatermarkContent, direction: nil)
 
         // 将带水印的照片传回 SwiftUI 进行预览
         DispatchQueue.main.async { [weak self] in
@@ -931,7 +934,9 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     // MARK: - 添加水印（时间 + 扫码内容 + 可选位置信息）
-    private func addWatermark(to image: UIImage, content: String?) -> UIImage {
+    /// 生成带水印的照片。direction 传入「入库 / 出库 / 移库 / 电检 / 维护」时，
+    /// 水印里会多出一行项目名，照片本身就是这次操作的凭证
+    func watermarked(_ image: UIImage, content: String?, direction: String? = nil) -> UIImage {
         let size = image.size
         let scale = image.scale
 
@@ -980,8 +985,19 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             .strokeWidth: -1.5
         ]
 
+        // 出入库等项目名：单独一行、加粗，字号略大于内容行
+        let directionTitle = (direction ?? "").trimmingCharacters(in: .whitespaces)
+        let directionFont = UIFont.systemFont(ofSize: fontSizeSetting.contentFontSize * textScale * 1.25, weight: .bold)
+        let directionAttributes: [NSAttributedString.Key: Any] = [
+            .font: directionFont,
+            .foregroundColor: textColor,
+            .strokeColor: shadowColor,
+            .strokeWidth: -2.0
+        ]
+
         let timeText = NSAttributedString(string: timeString, attributes: timeAttributes)
         let contentText = NSAttributedString(string: truncatedContent, attributes: contentAttributes)
+        let directionText = directionTitle.isEmpty ? nil : NSAttributedString(string: directionTitle, attributes: directionAttributes)
 
         // 可选：位置信息水印（与内容水印同字号、同色）
         var locationText: NSAttributedString? = nil
@@ -997,18 +1013,22 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         let maxTextWidth = size.width - 40 * layoutScale
         let timeSize = timeText.boundingRect(with: CGSize(width: maxTextWidth, height: 40 * textScale), options: .usesLineFragmentOrigin, context: nil).size
         let contentSize = contentText.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size
+        let directionSize = directionText?.boundingRect(with: CGSize(width: maxTextWidth, height: 34 * textScale), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
         let locationSize = locationText?.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
 
         let padding: CGFloat = 12 * textScale
         let interItemSpacing: CGFloat = 4 * textScale
         var watermarkHeight = timeSize.height + padding * 2
+        if directionText != nil {
+            watermarkHeight += directionSize.height + interItemSpacing
+        }
         if !truncatedContent.isEmpty {
             watermarkHeight += contentSize.height + interItemSpacing
         }
         if locationText != nil {
             watermarkHeight += locationSize.height + interItemSpacing
         }
-        let watermarkWidth = max(timeSize.width, max(contentSize.width, locationSize.width)) + padding * 2
+        let watermarkWidth = max(timeSize.width, max(directionSize.width, max(contentSize.width, locationSize.width))) + padding * 2
 
         let leftMargin: CGFloat = 16 * layoutScale
         let bottomMargin: CGFloat = 30 * layoutScale
@@ -1024,6 +1044,11 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         var drawY = watermarkRect.minY + padding
         timeText.draw(at: CGPoint(x: watermarkRect.minX + padding, y: drawY))
         drawY += timeSize.height + interItemSpacing
+
+        if let directionText = directionText {
+            directionText.draw(at: CGPoint(x: watermarkRect.minX + padding, y: drawY))
+            drawY += directionSize.height + interItemSpacing
+        }
 
         if !truncatedContent.isEmpty {
             contentText.draw(at: CGPoint(x: watermarkRect.minX + padding, y: drawY))
