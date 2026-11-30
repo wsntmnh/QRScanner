@@ -98,24 +98,6 @@ struct ContentView: View {
             VStack {
                 Spacer()
 
-                // 提示条：加半透明胶囊底 + 描边，亮背景（白纸、墙、车漆）上也看得清
-                Text("二维码 · 条形码 · 车架号钢印 自动识别")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .tracking(0.2)
-                    .foregroundColor(.white.opacity(0.95))
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 6)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(Color.black.opacity(0.38))
-                    )
-                    .overlay(
-                        Capsule(style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
-                    )
-                    .shadow(color: Color.black.opacity(0.35), radius: 6, x: 0, y: 2)
-                    .padding(.bottom, 10)
-
                 // 对焦方式：自动 / 手动（手动时用滑杆控制焦距）
                 HStack(spacing: 10) {
                     Button {
