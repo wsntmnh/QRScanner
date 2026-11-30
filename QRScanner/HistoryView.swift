@@ -727,18 +727,19 @@ struct DataExportView: View {
                 }
 
                 Button {
-                    let ok = backup.backupNow()
-                    importMessage = ok ? backup.statusText : "备份失败，请稍后重试"
-                    showImportAlert = true
+                    importMessage = "正在备份…"
+                    backup.manualBackup { result in
+                        importMessage = result.message
+                        showImportAlert = true
+                    }
                 } label: {
-                    Label("立即备份", systemImage: "arrow.clockwise.icloud")
+                    Label("手动备份到 iCloud", systemImage: "arrow.clockwise.icloud")
                 }
-                .disabled(historyManager.records.isEmpty && RecordStore.shared.brandMap().isEmpty)
 
                 Button {
                     if let outcome = backup.restoreFromCloud() {
                         loadBrands()
-                        importMessage = "从 iCloud 恢复完成：新增 \(outcome.added) 条记录、\(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置，云端共 \(outcome.cloudTotal) 条"
+                        importMessage = "恢复完成：云端共 \(outcome.cloudTotal) 条，新增 \(outcome.added) 条、已存在 \(outcome.duplicates) 条；补回 \(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置"
                     } else {
                         importMessage = backup.statusText.isEmpty ? "iCloud 里还没有备份" : backup.statusText
                     }
