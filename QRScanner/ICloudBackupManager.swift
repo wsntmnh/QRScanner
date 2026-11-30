@@ -104,6 +104,85 @@ final class ICloudBackupManager: ObservableObject {
 
     // MARK: - 立即备份
 
+    /// 把当前数据打包成快照（记录 + 品牌前缀 + 设置）
+    private func makeSnapshot() -> (snapshot: Snapshot, data: Data?) {
+        let snapshot = Snapshot(records: HistoryManager.shared.records,
+                                brands: RecordStore.shared.brandMap(),
+                                savedAt: Date(),
+                                settings: SettingsManager.shared.exportForBackup())
+        return (snapshot, try? JSONEncoder().encode(snapshot))
+    }
+
+    /// 手动备份结果：给界面用，说清到底存到哪儿了
+    struct ManualBackupResult {
+        var recordCount: Int
+        var brandCount: Int
+        var settingCount: Int
+        /// 是否真的写进 iCloud 键值存储（写完回读校验）
+        var cloudSaved: Bool
+        var localSaved: Bool
+        var message: String
+    }
+
+    /// 手动备份：强制写 iCloud + 本机快照，并回读校验，避免"假成功"
+    func manualBackup(completion: ((ManualBackupResult) -> Void)? = nil) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            let (snapshot, data) = self.makeSnapshot()
+            guard let data else {
+                DispatchQueue.main.async {
+                    self.statusText = "备份失败：数据编码异常"
+                    completion?(ManualBackupResult(recordCount: snapshot.records.count,
+                                                   brandCount: snapshot.brands.count,
+                                                   settingCount: snapshot.settings?.count ?? 0,
+                                                   cloudSaved: false, localSaved: false,
+                                                   message: "备份失败：数据编码异常"))
+                }
+                return
+            }
+
+            var cloudSaved = false
+            if data.count < 900_000 {
+                self.kv.set(data, forKey: self.snapshotKey)
+                self.kv.set(Date(), forKey: self.dateKey)
+                self.kv.synchronize()
+                // 回读校验：没有 iCloud 权限时这里会是 nil，不能报"已备份"
+                cloudSaved = self.kv.data(forKey: self.snapshotKey) != nil
+            }
+
+            var localSaved = false
+            if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                let url = dir.appendingPathComponent(self.localFileName)
+                localSaved = (try? data.write(to: url, options: .atomic)) != nil
+            }
+
+            let message: String
+            if cloudSaved {
+                message = "已备份到 iCloud：\(snapshot.records.count) 条记录、\(snapshot.brands.count) 个品牌前缀、\(snapshot.settings?.count ?? 0) 项设置"
+            } else if localSaved {
+                message = "iCloud 不可用（当前安装没有 iCloud 权限），已备份到本机快照：\(snapshot.records.count) 条记录。换机 / 重装前请用「导出备份文件」另存一份"
+            } else {
+                message = "备份失败：iCloud 与本机都没有写入成功"
+            }
+
+            DispatchQueue.main.async {
+                self.cachedSnapshot = snapshot
+                self.snapshotDecoded = true
+                self.lastBackupDate = Date()
+                self.cloudRecordCount = snapshot.records.count
+                self.cloudBrandCount = snapshot.brands.count
+                self.cloudSettingCount = snapshot.settings?.count ?? 0
+                self.statusText = message
+                completion?(ManualBackupResult(recordCount: snapshot.records.count,
+                                               brandCount: snapshot.brands.count,
+                                               settingCount: snapshot.settings?.count ?? 0,
+                                               cloudSaved: cloudSaved,
+                                               localSaved: localSaved,
+                                               message: message))
+            }
+        }
+    }
+
     @discardableResult
     func backupNow(showStatus: Bool = true) -> Bool {
         let records = HistoryManager.shared.records
@@ -116,10 +195,13 @@ final class ICloudBackupManager: ObservableObject {
         }
 
         // 1) iCloud 键值存储（超过 1MB 时 iOS 会拒绝，500 条上限下远小于该值）
+        var cloudOK = false
         if data.count < 900_000 {
             kv.set(data, forKey: snapshotKey)
             kv.set(Date(), forKey: dateKey)
             kv.synchronize()
+            // 没有 iCloud 权限时写入会被静默丢弃，必须回读确认
+            cloudOK = kv.data(forKey: snapshotKey) != nil
         }
 
         // 2) 本地 Documents 快照（随 iPhone 备份一起进 iCloud）
@@ -137,20 +219,22 @@ final class ICloudBackupManager: ObservableObject {
         cloudSettingCount = settings.count
         cloudAvailable = kv.object(forKey: snapshotKey) != nil || FileManager.default.ubiquityIdentityToken != nil
         if showStatus {
-            if localOK {
-                statusText = "已备份 \(records.count) 条记录、\(brands.count) 个品牌前缀、\(settings.count) 项设置"
+            if cloudOK {
+                statusText = "已备份到 iCloud：\(records.count) 条记录、\(brands.count) 个品牌前缀、\(settings.count) 项设置"
+            } else if localOK {
+                statusText = "iCloud 不可用，已只写本机快照（\(records.count) 条记录）"
             } else {
-                statusText = "已写入 iCloud，但本地快照写入失败"
+                statusText = "备份失败：iCloud 与本机均未写入"
             }
         }
-        return localOK || kv.object(forKey: snapshotKey) != nil
+        return cloudOK || localOK
     }
 
     // MARK: - 从 iCloud 恢复
 
     /// 恢复并合并（内容 + 方向相同视为重复，自动跳过；品牌前缀只补缺不覆盖），
     /// 返回新增记录数、云端总条数、补回的品牌个数
-    func restoreFromCloud() -> (added: Int, cloudTotal: Int, brands: Int, settings: Int)? {
+    func restoreFromCloud() -> (added: Int, duplicates: Int, cloudTotal: Int, brands: Int, settings: Int)? {
         // 手动恢复：强制同步 + 丢掉旧缓存，否则重装后可能拿着启动时读到的空快照直接返回 0
         kv.synchronize()
         cachedSnapshot = nil
@@ -162,8 +246,8 @@ final class ICloudBackupManager: ObservableObject {
         let outcome = HistoryManager.shared.importRecords(snapshot.records)
         let restoredBrands = mergeBrands(snapshot.brands)
         let restoredSettings = restoreSettings(snapshot.settings)
-        statusText = "恢复完成：新增 \(outcome.added) 条记录、\(restoredBrands) 个品牌前缀、\(restoredSettings) 项设置"
-        return (outcome.added, snapshot.records.count, restoredBrands, restoredSettings)
+        statusText = "恢复完成：云端 \(snapshot.records.count) 条，新增 \(outcome.added) 条、已存在 \(outcome.duplicates) 条"
+        return (outcome.added, outcome.duplicates, snapshot.records.count, restoredBrands, restoredSettings)
     }
 
     /// 重装 / 换机后本机品牌表为空，自动从云端快照补齐，不用手动点恢复
