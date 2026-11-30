@@ -159,8 +159,9 @@ struct ContentView: View {
                     VStack(spacing: 6) {
                         if showZoomDial {
                             ZoomDialView(
-                                stops: lensStops,
-                                maxZoom: 10,
+                                stops: dialStops,
+                                mmLabels: mmLabels,
+                                maxZoom: maxStop,
                                 zoom: $zoom,
                                 onLive: { liveZoom($0) },
                                 onEnd: { _ in
@@ -173,7 +174,7 @@ struct ContentView: View {
                                     hideDialSoon()
                                 }
                             )
-                            .frame(height: 148)
+                            .frame(height: 210)
                             .transition(.opacity)
                         }
 
@@ -571,12 +572,44 @@ struct ContentView: View {
     }
 
     // MARK: - 变焦
-    /// 档位数值（从 "0.5x" / "1x" / "3x" 解析）
+    /// 物理镜头档位（从 "0.5x" / "1x" / "5x" 解析）
     private var lensStops: [CGFloat] {
         lensTitles.compactMap {
             Double($0.replacingOccurrences(of: "x", with: "").trimmingCharacters(in: .whitespaces))
                 .map { CGFloat($0) }
+        }.sorted()
+    }
+
+    /// 转盘最右档：长焦机型取「长焦 × 5」（5x → 25x，和系统相机一致）
+    private var maxStop: CGFloat {
+        let p = lensStops
+        guard let tele = p.last else { return 1 }
+        if p.count >= 2, tele >= 3 { return min(tele * 5, 30) }
+        return p.count >= 2 ? 10 : 5
+    }
+
+    /// 转盘档位：物理镜头 + 2x（长焦机型）+ 最大数码倍率
+    private var dialStops: [CGFloat] {
+        var list = lensStops
+        if list.count >= 2, (list.last ?? 1) >= 5, !list.contains(where: { abs($0 - 2) < 0.01 }) {
+            list.append(2)
         }
+        list.append(maxStop)
+        // 去掉重复，升序
+        var uniq: [CGFloat] = []
+        for z in list.sorted() where !uniq.contains(where: { abs($0 - z) < 0.01 }) { uniq.append(z) }
+        return uniq
+    }
+
+    /// 焦段标注只给物理镜头：0.5 → 13MM、1 → 24MM、5 → 120MM
+    private var mmLabels: [CGFloat: String] {
+        var map: [CGFloat: String] = [:]
+        for z in lensStops {
+            if abs(z - 0.5) < 0.01 { map[z] = "13MM" }
+            else if abs(z - 1) < 0.01 { map[z] = "24MM" }
+            else { map[z] = "\(Int((24 * z).rounded()))MM" }
+        }
+        return map
     }
 
     private var zoomText: String {
@@ -587,15 +620,15 @@ struct ContentView: View {
     }
 
     private func liveZoom(_ value: CGFloat) {
-        let clamped = min(max(value, 0.5), 10)
+        let clamped = min(max(value, 0.5), maxStop)
         zoom = clamped
         scannerController?.setZoom(clamped, switchLens: false)
     }
 
     /// 松手时吸附到最近的镜头档位（跨镜头切设备），离得远就停在当前倍率
     private func snapZoom() {
-        guard !lensStops.isEmpty else { return }
-        let nearest = lensStops.min { abs($0 - zoom) < abs($1 - zoom) } ?? 1
+        guard !dialStops.isEmpty else { return }
+        let nearest = dialStops.min { abs($0 - zoom) < abs($1 - zoom) } ?? 1
         if abs(nearest - zoom) / max(zoom, 0.001) < 0.18 {
             zoom = nearest
             scannerController?.setZoom(nearest, switchLens: true)
@@ -2371,7 +2404,10 @@ private struct FullPhotoView: View {
 
 // MARK: - 变焦转盘（对齐系统相机：整块圆盘 + 跟随旋转的刻度与焦段标注）
 struct ZoomDialView: View {
+    /// 标注档位（升序）：物理镜头 + 2x + 最大数码倍率
     var stops: [CGFloat]
+    /// 只给物理镜头准备焦段标注（0.5 → 13MM / 1 → 24MM / 5 → 120MM）
+    var mmLabels: [CGFloat: String] = [:]
     var maxZoom: CGFloat
     @Binding var zoom: CGFloat
     var onLive: (CGFloat) -> Void
@@ -2381,20 +2417,27 @@ struct ZoomDialView: View {
     @State private var baseNorm: Double?
 
     private let low: CGFloat = 0.5
-    /// 可见弧段角度（度）
-    private let span: Double = 112
+    /// 每个对数倍率对应的角度：按系统相机实测约 22°/log，0.5x→25x 约 86°
+    private let degPerLog: Double = 22
+    /// 细刻度角间距（度）
+    private let tickStep: Double = 0.9
+
+    private var spanDeg: Double {
+        max(degPerLog * log(Double(max(maxZoom, high) / low)), 24)
+    }
+    private var high: CGFloat { max(maxZoom, 1) }
 
     private func norm(_ z: CGFloat) -> Double {
         let l = log(Double(low))
-        let h = log(Double(max(maxZoom, 1)))
+        let h = log(Double(high))
         guard h > l else { return 0.5 }
-        let v = (log(Double(min(max(z, low), maxZoom))) - l) / (h - l)
+        let v = (log(Double(min(max(z, low), high))) - l) / (h - l)
         return min(max(v, 0), 1)
     }
 
     private func zoom(forNorm n: Double) -> CGFloat {
         let l = log(Double(low))
-        let h = log(Double(max(maxZoom, 1)))
+        let h = log(Double(high))
         return CGFloat(exp(l + min(max(n, 0), 1) * (h - l)))
     }
 
@@ -2402,99 +2445,106 @@ struct ZoomDialView: View {
         abs(z - z.rounded()) < 0.05 ? "\(Int(z.rounded()))" : String(format: "%.1f", z)
     }
 
-    /// 等效焦段：以 1x = 24mm 折算，跟系统相机标注一致
-    private func mmLabel(_ z: CGFloat) -> String {
-        "\(Int((24 * z).rounded()))MM"
-    }
-
     var body: some View {
         GeometryReader { geo in
-            let width = max(geo.size.width, 1)
-            let height = max(geo.size.height, 1)
-            let radius = Double(width) * 0.86
-            let centerY = Double(height) + radius - 30
-            let center = CGPoint(x: Double(width) / 2, y: centerY)
-            let halfSpan = span / 2
+            let width = Double(max(geo.size.width, 1))
+            let height = Double(max(geo.size.height, 1))
+            // 系统相机：圆盘半径约为屏宽 0.58，弧段盖满整条底边
+            let radius = width * 0.58
+            let centerY = 8 + 12 + radius
+            let center = CGPoint(x: width / 2, y: centerY)
+            let half = spanDeg / 2
+            let edgeDeg = 74.0
 
             Canvas { ctx, _ in
                 let base = norm(zoom)
 
-                // 圆盘：铺满下半屏的一段，边缘就是刻度所在的弧
-                var disc = Path()
-                disc.addArc(center: center, radius: radius,
-                            startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
-                disc.closeSubpath()
-                ctx.fill(disc, with: .linearGradient(
-                    Gradient(colors: [Color.black.opacity(0.46), Color.black.opacity(0.20)]),
+                // 圆盘：上半弧 + 铺到画面底部，边缘即刻度所在弧线
+                var dome = Path()
+                dome.addArc(center: center, radius: radius,
+                            startAngle: .degrees(-90 - edgeDeg), endAngle: .degrees(-90 + edgeDeg),
+                            clockwise: false)
+                dome.addLine(to: CGPoint(x: width + 60, y: height + 60))
+                dome.addLine(to: CGPoint(x: -60, y: height + 60))
+                dome.closeSubpath()
+                ctx.fill(dome, with: .linearGradient(
+                    Gradient(colors: [Color(white: 0.16).opacity(0.55), Color(white: 0.09).opacity(0.42)]),
                     startPoint: CGPoint(x: 0, y: centerY - radius),
-                    endPoint: CGPoint(x: 0, y: centerY)
+                    endPoint: CGPoint(x: 0, y: centerY + radius * 0.5)
                 ))
 
-                // 弧顶细高光
+                // 弧顶一条细高光，勾出圆盘边缘
                 var rim = Path()
                 rim.addArc(center: center, radius: radius,
-                           startAngle: .degrees(-90 - halfSpan), endAngle: .degrees(-90 + halfSpan),
+                           startAngle: .degrees(-90 - edgeDeg), endAngle: .degrees(-90 + edgeDeg),
                            clockwise: false)
-                ctx.stroke(rim, with: .color(.white.opacity(0.14)),
-                           style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                ctx.stroke(rim, with: .color(.white.opacity(0.16)),
+                           style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
 
-                // 刻度：跟着滚动
-                for index in 0...220 {
-                    let n = Double(index) / 220.0
-                    let delta = (n - base) * span
-                    guard abs(delta) <= halfSpan else { continue }
+                // 刻度：细刻度等角度分布，每 4 根一根主刻度
+                let shift = (base * spanDeg).truncatingRemainder(dividingBy: tickStep)
+                let count = Int(ceil((edgeDeg + 4) / tickStep))
+                for i in -count...count {
+                    let delta = Double(i) * tickStep - shift
+                    guard abs(delta) <= edgeDeg else { continue }
                     let rad = (delta - 90) * Double.pi / 180
                     let dx = cos(rad)
                     let dy = sin(rad)
-                    let isMajor = index % 11 == 0
-                    let innerR = radius - (isMajor ? 24 : 11)
+                    let isMajor = i % 4 == 0
+                    let len = isMajor ? 11.0 : 5.5
+                    let innerR = radius - len
                     var tick = Path()
                     tick.move(to: CGPoint(x: center.x + dx * innerR, y: center.y + dy * innerR))
-                    tick.addLine(to: CGPoint(x: center.x + dx * (radius - 2), y: center.y + dy * (radius - 2)))
-                    ctx.stroke(tick, with: .color(.white.opacity(isMajor ? 0.88 : 0.34)),
-                               style: StrokeStyle(lineWidth: isMajor ? 2.2 : 1, lineCap: .round))
+                    tick.addLine(to: CGPoint(x: center.x + dx * (radius - 1.5), y: center.y + dy * (radius - 1.5)))
+                    ctx.stroke(tick, with: .color(.white.opacity(isMajor ? 0.9 : 0.34)),
+                               style: StrokeStyle(lineWidth: isMajor ? 1.9 : 0.85, lineCap: .round))
                 }
 
-                // 档位：数字 + 焦段，随弧旋转
+                // 档位：数字 + 焦段，整体随弧旋转
                 for stop in stops {
-                    let delta = (norm(stop) - base) * span
-                    guard abs(delta) <= halfSpan - 12 else { continue }
+                    let delta = (norm(stop) - base) * spanDeg
+                    guard abs(delta) <= half + 2 else { continue }
+                    // 正落在该档位上时，数字让位给中间的黄色当前倍率（和系统相机一致）
+                    guard abs(delta) > 2.2 else { continue }
                     let rad = (delta - 90) * Double.pi / 180
-                    let r = radius - 50
+                    let r = radius - 46
                     let point = CGPoint(x: center.x + cos(rad) * r, y: center.y + sin(rad) * r)
                     ctx.drawLayer { layer in
                         layer.translateBy(x: point.x, y: point.y)
                         layer.rotate(by: .degrees(delta))
                         layer.draw(
                             Text(stopLabel(stop))
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundColor(.white),
-                            at: CGPoint(x: 0, y: -9)
+                                .font(.system(size: 16.5, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.95)),
+                            at: CGPoint(x: 0, y: mmLabels[stop] == nil ? 0 : -8)
                         )
-                        layer.draw(
-                            Text(mmLabel(stop))
-                                .font(.system(size: 9.5, weight: .medium))
-                                .foregroundColor(.white.opacity(0.42)),
-                            at: CGPoint(x: 0, y: 11)
-                        )
+                        if let mm = mmLabels[stop] {
+                            layer.draw(
+                                Text(mm)
+                                    .font(.system(size: 9, weight: .medium))
+                                    .foregroundColor(.white.opacity(0.38)),
+                                at: CGPoint(x: 0, y: 11)
+                            )
+                        }
                     }
                 }
 
-                // 指针
+                // 顶端指针（系统相机那个小黄三角）
                 var pointer = Path()
-                pointer.move(to: CGPoint(x: center.x - 6, y: centerY - radius - 12))
-                pointer.addLine(to: CGPoint(x: center.x + 6, y: centerY - radius - 12))
-                pointer.addLine(to: CGPoint(x: center.x, y: centerY - radius + 2))
+                pointer.move(to: CGPoint(x: center.x - 5.5, y: centerY - radius - 13))
+                pointer.addLine(to: CGPoint(x: center.x + 5.5, y: centerY - radius - 13))
+                pointer.addLine(to: CGPoint(x: center.x, y: centerY - radius + 1))
                 pointer.closeSubpath()
                 ctx.fill(pointer, with: .color(.yellow))
 
-                // 当前倍数
-                let current = String(format: "%.1fx", zoom)
+                // 当前倍率
+                let isInt = abs(zoom - zoom.rounded()) < 0.06
+                let current = isInt ? "\(Int(zoom.rounded()))x" : String(format: "%.1fx", zoom)
                 ctx.draw(
                     Text(current)
-                        .font(.system(size: 17, weight: .bold))
+                        .font(.system(size: 18, weight: .bold))
                         .foregroundColor(.yellow),
-                    at: CGPoint(x: center.x, y: centerY - radius + 62)
+                    at: CGPoint(x: center.x, y: centerY - radius + 40)
                 )
             }
             .contentShape(Rectangle())
@@ -2505,23 +2555,23 @@ struct ZoomDialView: View {
                         guard let base = baseNorm else { return }
                         let moved = Double(value.translation.width)
                         guard abs(moved) > 0.5 else { return }
-                        let n = min(max(base - moved / Double(width) * 0.9, 0), 1)
+                        let n = min(max(base - moved / width * 0.9, 0), 1)
                         onLive(zoom(forNorm: n))
                     }
                     .onEnded { value in
                         let moved = abs(value.translation.width) + abs(value.translation.height)
                         baseNorm = nil
                         if moved < 8 {
-                            // 点选档位（和系统相机一样点数字就切换）
+                            // 点数字直接切档，和系统相机一致
                             let base = norm(zoom)
                             var best: (CGFloat, CGFloat)?
                             for stop in stops {
-                                let delta = (norm(stop) - base) * span
+                                let delta = (norm(stop) - base) * spanDeg
                                 let rad = (delta - 90) * Double.pi / 180
-                                let r = radius - 50
+                                let r = radius - 46
                                 let p = CGPoint(x: center.x + cos(rad) * r, y: center.y + sin(rad) * r)
                                 let d = hypot(value.location.x - p.x, value.location.y - p.y)
-                                if d < 48, best == nil || d < best!.1 { best = (stop, d) }
+                                if d < 46, best == nil || d < best!.1 { best = (stop, d) }
                             }
                             if let pick = best?.0 { onPick(pick) }
                         } else {
