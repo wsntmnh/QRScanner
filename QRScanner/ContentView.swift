@@ -11,7 +11,6 @@ import Vision
 
 struct ContentView: View {
     /// 启动画面是否还在显示：期间不做任何识别
-    var isLaunching: Bool = false
     @StateObject private var settings = SettingsManager.shared
     @State private var showError = false
     @State private var errorMessage = ""
@@ -67,7 +66,7 @@ struct ContentView: View {
             }, resetFlag: $resetScanFlag, controller: $scannerController,
                lensTitles: $lensTitles, selectedLensIndex: $selectedLensIndex,
                isMacroOn: $isMacro, manualFocusOn: $manualFocus, focusPosition: $focusPosition,
-               isLaunching: isLaunching)
+)
             .ignoresSafeArea()
 
             // 上下移动的动态扫描线（不含遮罩与四角框）
@@ -571,8 +570,6 @@ struct ContentView: View {
 
     // MARK: - 扫描结果处理
     private func handleScanResult(result: String, symbology: String, source: ScanRecord.ScanSource = .camera) {
-        // 启动画面期间（含淡出）不产生任何记录
-        guard !isLaunching else { return }
         scanThumb = nil
         // 内容里能找出 17 位车架号就只存车架号，导出一份干净的车架号清单
         let normalized = ScanRecord.vinInText(result) ?? result
@@ -2105,11 +2102,9 @@ struct ScannerWrapperView: UIViewControllerRepresentable {
     @Binding var isMacroOn: Bool
     @Binding var manualFocusOn: Bool
     @Binding var focusPosition: Double
-    var isLaunching: Bool
 
     func makeUIViewController(context: Context) -> QRScannerViewController {
         let vc = QRScannerViewController()
-        vc.setLaunchHold(isLaunching)
         vc.onScan = onScan
         vc.onPhotoCaptured = onPhotoCaptured
         vc.onPhotoCaptureFailed = onPhotoCaptureFailed
@@ -2129,7 +2124,6 @@ struct ScannerWrapperView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: QRScannerViewController, context: Context) {
-        uiViewController.setLaunchHold(isLaunching)
         uiViewController.recognizeAnyCode = SettingsManager.shared.recognizeAnyCode
         uiViewController.onScan = onScan
         uiViewController.onPhotoCaptured = onPhotoCaptured
