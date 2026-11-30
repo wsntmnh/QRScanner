@@ -2139,23 +2139,21 @@ struct ScannerWrapperView: UIViewControllerRepresentable {
 
 // MARK: - 动态扫描线（上下往返移动）
 struct ScanLineOverlay: View {
-    @State private var scanLineOffset: CGFloat = 0
-
     var body: some View {
         GeometryReader { geometry in
             let travelRange = min(geometry.size.width, geometry.size.height) * 0.36
 
-            ScanLine(barWidth: travelRange * 2.4)
-                .position(
-                    x: geometry.size.width / 2,
-                    y: geometry.size.height / 2 + scanLineOffset
-                )
-                .onAppear {
-                    scanLineOffset = -travelRange
-                    withAnimation(.linear(duration: 2.0).repeatForever(autoreverses: true)) {
-                        scanLineOffset = travelRange
-                    }
-                }
+            // 由时间驱动上下往返（2 秒一轮），不依赖 withAnimation 的状态切换，
+            // 避免出现"扫描线卡在中间不动"
+            TimelineView(.animation) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                let phase = sin(t * Double.pi)
+                ScanLine(barWidth: travelRange * 2.4)
+                    .position(
+                        x: geometry.size.width / 2,
+                        y: geometry.size.height / 2 + travelRange * phase
+                    )
+            }
         }
     }
 }
