@@ -507,7 +507,10 @@ struct ContentView: View {
             Text(errorMessage)
         }
         .onAppear {
-            // 备份走文件导入导出，启动阶段不做任何备份相关解包
+            // 重装后本机品牌 / 设置为空时，异步从 iCloud 补回来（有权限才生效）
+            DispatchQueue.global(qos: .utility).async {
+                CloudBackupManager.shared.restoreExtrasIfNeeded()
+            }
             // 手电筒状态完全由相机层通知驱动，保证与设备实际状态一致
             NotificationCenter.default.addObserver(forName: QRScannerViewController.torchStateDidChangeNotification, object: nil, queue: .main) { notification in
                 if let isOn = notification.userInfo?["isOn"] as? Bool {
