@@ -534,12 +534,6 @@ struct DataExportView: View {
         }
     }
 
-    private var cloudFooter: String {
-        CloudBackupManager.shared.available
-            ? "签名带 iCloud 能力时可用：记录变化会自动备份，重装后能同步回来。"
-            : "当前安装没有 iCloud 权限（侧载自签常见），这一项会提示不可用，请用下面的备份文件。"
-    }
-
     /// 导入备份文件：读取 → 合并 → 提示结果
     private func handleImport(_ url: URL) {
         guard let data = try? Data(contentsOf: url) else {
@@ -725,28 +719,6 @@ struct DataExportView: View {
                     Label("复制到剪贴板", systemImage: "doc.on.doc")
                 }
                 .disabled(exportText.isEmpty)
-            }
-
-            Section(header: Text("iCloud 备份"), footer: Text(cloudFooter)) {
-                Button {
-                    let result = CloudBackupManager.shared.backupNow()
-                    importMessage = result.message
-                    showImportAlert = true
-                } label: {
-                    Label("备份到 iCloud", systemImage: "icloud.and.arrow.up")
-                }
-
-                Button {
-                    if let outcome = CloudBackupManager.shared.restoreFromCloud() {
-                        loadBrands()
-                        importMessage = "iCloud 恢复完成：云端共 \(outcome.total) 条，新增 \(outcome.added) 条、已存在 \(outcome.duplicates) 条；补回 \(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置"
-                    } else {
-                        importMessage = "iCloud 里还没有备份，或当前安装没有 iCloud 权限"
-                    }
-                    showImportAlert = true
-                } label: {
-                    Label("从 iCloud 恢复", systemImage: "icloud.and.arrow.down")
-                }
             }
 
             Section(header: Text("备份文件"),
