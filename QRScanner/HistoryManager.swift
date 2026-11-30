@@ -17,15 +17,26 @@ class HistoryManager: ObservableObject {
 
     @Published var records: [ScanRecord] = []
 
-    private let store = RecordStore.shared
+    private lazy var store = RecordStore.shared
+    /// 后台读库是否已完成（历史页可据此显示骨架，不需要阻塞首屏）
+    private(set) var didFinishFirstLoad = false
 
     private init() {
-        loadRecords()
+        // 首屏不等数据库：读库 + 旧数据迁移全部放后台，读完一次性刷新
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            let loaded = self.loadRecordsFromStore()
+            DispatchQueue.main.async {
+                self.mergeLoadedRecords(loaded)
+                self.didFinishFirstLoad = true
+            }
+        }
     }
 
     // MARK: - 读取与迁移
 
-    private func loadRecords() {
+    /// 后台线程执行：读取全部记录，必要时完成一次性迁移
+    private func loadRecordsFromStore() -> [ScanRecord] {
         var loaded = store.allRecords()
 
         // 首次升级：把 UserDefaults 里的老数据搬进 SQLite，只搬一次
@@ -38,7 +49,17 @@ class HistoryManager: ObservableObject {
             UserDefaults.standard.removeObject(forKey: legacyKey)
         }
 
-        records = loaded
+        return loaded
+    }
+
+    /// 合并后台读到的记录：加载期间用户可能已经扫码写入，按 id 去重后按时间排序
+    private func mergeLoadedRecords(_ loaded: [ScanRecord]) {
+        guard !loaded.isEmpty else { return }
+        let existing = Set(records.map { $0.id })
+        var merged = records
+        merged.append(contentsOf: loaded.filter { !existing.contains($0.id) })
+        merged.sort { $0.timestamp > $1.timestamp }
+        records = merged
     }
 
     /// 记录有变动后统一走这里：触发 iCloud 自动备份
