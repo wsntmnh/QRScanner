@@ -219,7 +219,9 @@ class SettingsManager: ObservableObject {
     var backupSettingKeys: [String] {
         [autoSavePhotoKey, playShutterSoundKey, photoQualityKey, watermarkFontSizeKey,
          showLocationInWatermarkKey, watermarkColorKey, watermarkFontScaleKey,
-         watermarkCustomColorKey, recognizeAnyCodeKey]
+         watermarkCustomColorKey, recognizeAnyCodeKey,
+         // 设置页外观（SwiftUI @AppStorage 写入，key 与 SettingsView 保持一致）
+         "settings_appearance"]
     }
 
     /// 导出成「类型前缀 + 值」的字符串字典，方便塞进 JSON 快照
@@ -301,10 +303,6 @@ class SettingsManager: ObservableObject {
     }
 
     /// 设置页副标题：当前颜色描述
-    var watermarkColorSummary: String {
-        watermarkCustomColorHex == nil ? watermarkColor.rawValue : "自定义颜色"
-    }
-    
     private init() {
         self.autoSavePhoto = UserDefaults.standard.bool(forKey: autoSavePhotoKey)
         self.playShutterSound = UserDefaults.standard.object(forKey: playShutterSoundKey) as? Bool ?? true
