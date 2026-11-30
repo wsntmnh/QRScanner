@@ -19,6 +19,12 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     var onPhotoCaptureFailed: ((String) -> Void)?
     private var captureSession: AVCaptureSession?
     private var previewLayer: AVCaptureVideoPreviewLayer?
+
+    // 取景框（视图坐标）：只有框内的码/文字才算识别
+    private var scanRegionInView: CGRect?
+    private var metadataScanRect: CGRect?
+    /// 取景框换算时用的视图尺寸（在主线程更新，供后台识别线程读取）
+    private var scanRegionViewSize: CGSize = .zero
     private var photoOutput: AVCapturePhotoOutput?
     private var hasScanned = false
     private var lastScanTime: Date?
@@ -657,6 +663,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
                 layer.backgroundColor = UIColor.black.cgColor
                 self.view.layer.insertSublayer(layer, at: 0)
                 self.previewLayer = layer
+                self.refreshMetadataScanRect()
 
                 // 初始化对焦/曝光基线：连续自动对焦 + 连续自动曝光，中心区域优先
                 self.applyFocusMode(on: defaultLens.device)
@@ -727,8 +734,9 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
 
         let request = VNDetectBarcodesRequest()
-        // 只看取景框中间区域：更快，也避免把远处背景里的码误识别
-        request.regionOfInterest = CGRect(x: 0.04, y: 0.22, width: 0.92, height: 0.56)
+        // 只看取景框内：更快，也避免把框外的码误识别
+        request.regionOfInterest = visionRegion(for: pixelBuffer)
+            ?? CGRect(x: 0.04, y: 0.22, width: 0.92, height: 0.56)
         let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up, options: [:])
         do {
             try handler.perform([request])
@@ -835,7 +843,12 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = false
             request.recognitionLanguages = ["en-US"]
-            request.regionOfInterest = CGRect(x: 0.05, y: 0.16, width: 0.9, height: 0.68)
+            // 正向帧套用取景框；旋转帧保持原有范围，避免坐标错位漏识字
+            if orientation == .up, let roi = visionRegion(for: pixelBuffer) {
+                request.regionOfInterest = roi
+            } else {
+                request.regionOfInterest = CGRect(x: 0.05, y: 0.16, width: 0.9, height: 0.68)
+            }
 
             let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: orientation, options: [:])
             guard (try? handler.perform([request])) != nil, let results = request.results else { continue }
@@ -944,6 +957,12 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
         guard let object = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
               let value = object.stringValue else { return }
+
+        // 只在取景框内识别：码面中心落在框外就当没看到
+        if let rect = metadataScanRect {
+            let center = CGPoint(x: object.bounds.midX, y: object.bounds.midY)
+            guard rect.contains(center) else { return }
+        }
 
         // 识别范围不符：当作没有识别到，不锁定、不回调
         guard passesRecognitionFilter(value) else { return }
@@ -1173,6 +1192,57 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         previewLayer?.frame = view.bounds
+        refreshMetadataScanRect()
+    }
+
+    // MARK: - 取景框（框外不识别）
+    /// SwiftUI 下发的取景框（视图坐标），换算成元数据输出坐标后用于过滤
+    func setScanRegion(_ rect: CGRect) {
+        let target = rect.standardized
+        if let old = scanRegionInView, old.equalTo(target) { return }
+        scanRegionInView = target.isEmpty ? nil : target
+        if Thread.isMainThread {
+            refreshMetadataScanRect()
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.refreshMetadataScanRect() }
+        }
+    }
+
+    private func refreshMetadataScanRect() {
+        guard let rect = scanRegionInView,
+              let layer = previewLayer,
+              layer.bounds.width > 1, layer.bounds.height > 1 else {
+            metadataScanRect = nil
+            return
+        }
+        scanRegionViewSize = view.bounds.size
+        metadataScanRect = layer.metadataOutputRectConverted(fromLayerRect: rect)
+    }
+
+    /// 把取景框换算成 Vision 归一化坐标（原点左下，按 resizeAspectFill 的裁剪关系换算）
+    private func visionRegion(for pixelBuffer: CVPixelBuffer) -> CGRect? {
+        guard let rect = scanRegionInView else { return nil }
+        let size = scanRegionViewSize
+        let bw = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
+        let bh = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
+        guard size.width > 1, size.height > 1, bw > 1, bh > 1 else { return nil }
+
+        let scale = max(size.width / bw, size.height / bh)
+        let offX = (bw * scale - size.width) / 2
+        let offY = (bh * scale - size.height) / 2
+
+        let x0 = min(max((rect.minX + offX) / scale / bw, 0), 1)
+        let x1 = min(max((rect.maxX + offX) / scale / bw, 0), 1)
+        let yTop = min(max((rect.minY + offY) / scale / bh, 0), 1)
+        let yBot = min(max((rect.maxY + offY) / scale / bh, 0), 1)
+        guard x1 - x0 > 0.02, yBot - yTop > 0.02 else { return nil }
+
+        // 边界处放宽 1.5%，避免码贴边时抖动漏扫
+        let rx = max(x0 - 0.015, 0)
+        let ry = max(1 - yBot - 0.015, 0)
+        let rw = min(x1 + 0.015, 1) - rx
+        let rh = min(1 - yTop + 0.015, 1) - ry
+        return CGRect(x: rx, y: ry, width: rw, height: rh)
     }
 
     // MARK: - 点按对焦 / 曝光
