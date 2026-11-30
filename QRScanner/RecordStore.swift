@@ -28,7 +28,10 @@ final class RecordStore {
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("QRRecords.sqlite")
 
-        guard sqlite3_open(url.path, &db) == SQLITE_OK else {
+        // FULLMUTEX：库里会同时被主线程（写入 / 品牌表）和后台线程（启动读全表）访问，
+        // 用串行化模式打开，避免多线程共用一个连接导致崩溃或库损坏
+        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
+        guard sqlite3_open_v2(url.path, &db, flags, nil) == SQLITE_OK else {
             sqlite3_close(db)
             db = nil
             return
@@ -59,7 +62,12 @@ final class RecordStore {
 
     // MARK: - 记录
 
+    /// 读全表：与写入共用一条串行队列，保证同一时刻只有一个线程操作连接
     func allRecords() -> [ScanRecord] {
+        queue.sync { self.allRecordsSync() }
+    }
+
+    private func allRecordsSync() -> [ScanRecord] {
         guard let db else { return [] }
         var result: [ScanRecord] = []
         let sql = "SELECT id, content, ts, source, symbology, direction FROM records ORDER BY ts DESC;"
@@ -154,6 +162,10 @@ final class RecordStore {
     }
 
     func count() -> Int {
+        queue.sync { self.countSync() }
+    }
+
+    private func countSync() -> Int {
         guard let db else { return 0 }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM records;", -1, &stmt, nil) == SQLITE_OK else { return 0 }
@@ -164,6 +176,10 @@ final class RecordStore {
     // MARK: - 品牌前缀
 
     func brandMap() -> [String: String] {
+        queue.sync { self.brandMapSync() }
+    }
+
+    private func brandMapSync() -> [String: String] {
         guard let db else { return [:] }
         var result: [String: String] = [:]
         var stmt: OpaquePointer?
