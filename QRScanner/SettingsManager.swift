@@ -24,6 +24,7 @@ class SettingsManager: ObservableObject {
     private let watermarkFontScaleKey = "watermark_font_scale"
     private let watermarkCustomColorKey = "watermark_custom_color_hex"
     private let recognizeAnyCodeKey = "recognize_any_code"
+    private let scanGlassTransparencyKey = "scan_glass_transparency"
     
     // MARK: 水印文字颜色选项
     enum WatermarkColor: String, CaseIterable, Identifiable {
@@ -163,6 +164,13 @@ class SettingsManager: ObservableObject {
         }
     }
 
+    /// 扫描界面取景框外玻璃的透明度：0 = 最浓（默认观感），1 = 完全透明
+    @Published var scanGlassTransparency: Double {
+        didSet {
+            UserDefaults.standard.set(scanGlassTransparency, forKey: scanGlassTransparencyKey)
+        }
+    }
+
     @Published var playShutterSound: Bool {
         didSet {
             UserDefaults.standard.set(playShutterSound, forKey: playShutterSoundKey)
@@ -219,7 +227,7 @@ class SettingsManager: ObservableObject {
     var backupSettingKeys: [String] {
         [autoSavePhotoKey, playShutterSoundKey, photoQualityKey, watermarkFontSizeKey,
          showLocationInWatermarkKey, watermarkColorKey, watermarkFontScaleKey,
-         watermarkCustomColorKey, recognizeAnyCodeKey,
+         watermarkCustomColorKey, recognizeAnyCodeKey, scanGlassTransparencyKey,
          // 设置页外观（SwiftUI @AppStorage 写入，key 与 SettingsView 保持一致）
          "settings_appearance"]
     }
@@ -274,6 +282,7 @@ class SettingsManager: ObservableObject {
         autoSavePhoto = defaults.bool(forKey: autoSavePhotoKey)
         playShutterSound = defaults.object(forKey: playShutterSoundKey) as? Bool ?? true
         recognizeAnyCode = defaults.object(forKey: recognizeAnyCodeKey) as? Bool ?? true
+        scanGlassTransparency = defaults.object(forKey: scanGlassTransparencyKey) as? Double ?? 0.4
         showLocationInWatermark = defaults.object(forKey: showLocationInWatermarkKey) as? Bool ?? false
         if let value = defaults.string(forKey: photoQualityKey),
            let quality = PhotoQuality.allCases.first(where: { $0.rawValue == value }) {
@@ -307,6 +316,7 @@ class SettingsManager: ObservableObject {
         self.autoSavePhoto = UserDefaults.standard.bool(forKey: autoSavePhotoKey)
         self.playShutterSound = UserDefaults.standard.object(forKey: playShutterSoundKey) as? Bool ?? true
         self.recognizeAnyCode = UserDefaults.standard.object(forKey: recognizeAnyCodeKey) as? Bool ?? true
+        self.scanGlassTransparency = UserDefaults.standard.object(forKey: scanGlassTransparencyKey) as? Double ?? 0.4
         
         let savedQuality = UserDefaults.standard.string(forKey: photoQualityKey)
         self.photoQuality = PhotoQuality.allCases.first { $0.rawValue == savedQuality } ?? .photo
