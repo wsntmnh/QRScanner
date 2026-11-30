@@ -49,8 +49,10 @@ jobs:
           zip -qr QRScanner-unsigned.ipa Payload
           ls -lh QRScanner-unsigned.ipa
 
+      # 只有把仓库变量 ENABLE_SIGNING 设为 'true'（且 Bundle ID 与证书 App ID 一致）时才走真签名；
+      # 默认产出未签名 IPA，交给 Sideloadly / AltStore 自签
       - name: Import certificate and provisioning profile
-        if: env.SIGNING_P12_BASE64 != ''
+        if: vars.ENABLE_SIGNING == 'true'
         run: |
           set -euo pipefail
           python3 -c "import base64,os,sys; open('/tmp/sign.p12','wb').write(base64.b64decode(os.environ['SIGNING_P12_BASE64']))"
@@ -66,7 +68,7 @@ jobs:
           security find-identity -v -p codesigning build.keychain
 
       - name: Codesign app and repackage
-        if: env.SIGNING_P12_BASE64 != ''
+        if: vars.ENABLE_SIGNING == 'true'
         run: |
           set -euo pipefail
           cp /tmp/profile.mobileprovision build/Payload/QRScanner.app/embedded.mobileprovision
@@ -84,7 +86,7 @@ jobs:
           ls -lh QRScanner-signed.ipa
 
       - name: Verify signed bundle identity
-        if: env.SIGNING_P12_BASE64 != ''
+        if: vars.ENABLE_SIGNING == 'true'
         run: |
           python3 - <<'PY'
           import plistlib
@@ -102,7 +104,7 @@ jobs:
           retention-days: 30
 
       - name: Upload signed artifact
-        if: env.SIGNING_P12_BASE64 != ''
+        if: vars.ENABLE_SIGNING == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: QRScanner-signed-ipa
