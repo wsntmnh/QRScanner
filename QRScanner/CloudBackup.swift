@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Combine
 
 final class CloudBackupManager: ObservableObject {
     static let shared = CloudBackupManager()
