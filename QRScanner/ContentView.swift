@@ -1420,7 +1420,6 @@ struct SettingsView: View {
                         cameraSection
                         watermarkSection
                         recordSection
-                        controlSection
                         aboutSection
                     }
                     .padding(.horizontal, 16)
@@ -1647,29 +1646,6 @@ struct SettingsView: View {
                     tint: Color(red: 0.16, green: 0.72, blue: 0.70),
                     title: "数据",
                     subtitle: "导入导出与备份，共 \(historyManager.records.count) 条记录"
-                ) {
-                    GlassChevron()
-                }
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    // MARK: 控制中心
-    private var controlSection: some View {
-        let report = ControlCenterDiagnostics.makeReport()
-        return GlassSection(
-            title: "控制中心",
-            footer: "iOS 18 起可在控制中心添加「扫码识别」，点一下直接进相机取景。"
-        ) {
-            NavigationLink {
-                ControlCenterCheckView()
-            } label: {
-                GlassRow(
-                    icon: report.healthy ? "square.grid.2x2.fill" : "square.grid.2x2",
-                    tint: Color(red: 0.34, green: 0.52, blue: 1.0),
-                    title: "控件自检",
-                    subtitle: report.summary
                 ) {
                     GlassChevron()
                 }
