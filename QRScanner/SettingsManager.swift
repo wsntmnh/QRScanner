@@ -435,9 +435,9 @@ enum AppearanceController {
 
     static func apply(_ appearance: SettingsAppearance) {
         switch appearance {
-        case .system: apply(.unspecified)
-        case .light: apply(.light)
-        case .dark: apply(.dark)
+        case .system: apply(UIUserInterfaceStyle.unspecified)
+        case .light: apply(UIUserInterfaceStyle.light)
+        case .dark: apply(UIUserInterfaceStyle.dark)
         }
     }
 
