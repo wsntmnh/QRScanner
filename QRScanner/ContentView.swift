@@ -50,6 +50,9 @@ struct ContentView: View {
     // 启动兜底：相机长时间没起来时给出可操作的提示，而不是停在空白画面
     @State private var showBootFallback = false
 
+    // 取景框：只有框内识别（视图坐标，全屏坐标系）
+    @State private var scanRegion: CGRect = .zero
+
     // 出入库：记录先落库，等照片拍完再让用户选择方向（未拍照时直接弹）
     @State private var pendingDirectionRecordID: UUID?
     @State private var pendingDirectionText: String?
@@ -72,13 +75,23 @@ struct ContentView: View {
             }, resetFlag: $resetScanFlag, controller: $scannerController,
                lensTitles: $lensTitles, selectedLensIndex: $selectedLensIndex,
                isMacroOn: $isMacro, manualFocusOn: $manualFocus, focusPosition: $focusPosition,
+               scanRegion: $scanRegion,
                onZoomChanged: { value in zoom = value })
             .ignoresSafeArea()
 
-            // 上下移动的动态扫描线（不含遮罩与四角框）
-            // 不参与触摸命中，否则扫描线扫过的区域会吞掉点按对焦手势
-            ScanLineOverlay()
-                .allowsHitTesting(false)
+            // 取景框 + 框内上下移动的扫描线：只有框内区域参与识别
+            // 不参与触摸命中，否则会吞掉点按对焦手势
+            GeometryReader { geo in
+                let rect = scanRegionRect(in: geo.size)
+                ZStack(alignment: .topLeading) {
+                    ScanFrameOverlay(region: rect)
+                    ScanLineOverlay(region: rect, screenWidth: geo.size.width)
+                }
+                .onAppear { scanRegion = rect }
+                .onChange(of: rect) { _, newValue in scanRegion = newValue }
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
 
             // 顶部按钮栏
             VStack {
@@ -532,6 +545,28 @@ struct ContentView: View {
                 scannerController?.resetScan()
             }
         }
+    }
+
+    // MARK: - 取景框
+    /// 取景框：宽度约为屏宽 78%，高宽比 0.875（和系统相机取景框观感一致），
+    /// 垂直位置在顶部按钮之下、底部按钮之上自动居中偏上，间距随屏幕自适应。
+    private func scanRegionRect(in size: CGSize) -> CGRect {
+        let w = size.width
+        let h = size.height
+        guard w > 1, h > 1 else { return .zero }
+
+        let topLimit = max(h * 0.10, 84)
+        let bottomLimit = h - 236
+        let avail = max(bottomLimit - topLimit, 160)
+
+        var boxW = min(w * 0.78, 560)
+        var boxH = boxW / 0.875
+        if boxH > avail {
+            boxH = avail
+            boxW = boxH * 0.875
+        }
+        let y = topLimit + max((avail - boxH) * 0.18, 0)
+        return CGRect(x: (w - boxW) / 2, y: y, width: boxW, height: boxH)
     }
 
     // MARK: - 启动自检
@@ -2236,6 +2271,8 @@ struct ScannerWrapperView: UIViewControllerRepresentable {
     @Binding var isMacroOn: Bool
     @Binding var manualFocusOn: Bool
     @Binding var focusPosition: Double
+    /// 取景框（视图坐标），相机层据此只在框内识别
+    @Binding var scanRegion: CGRect
     var onZoomChanged: ((CGFloat) -> Void)?
 
     func makeUIViewController(context: Context) -> QRScannerViewController {
@@ -2263,6 +2300,7 @@ struct ScannerWrapperView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: QRScannerViewController, context: Context) {
         uiViewController.recognizeAnyCode = SettingsManager.shared.recognizeAnyCode
+        if !scanRegion.isEmpty { uiViewController.setScanRegion(scanRegion) }
         uiViewController.onScan = onScan
         uiViewController.onPhotoCaptured = onPhotoCaptured
         uiViewController.onPhotoCaptureFailed = onPhotoCaptureFailed
@@ -2280,22 +2318,72 @@ struct ScannerWrapperView: UIViewControllerRepresentable {
 
 // MARK: - 动态扫描线（上下往返移动）
 struct ScanLineOverlay: View {
-    var body: some View {
-        GeometryReader { geometry in
-            let travelRange = min(geometry.size.width, geometry.size.height) * 0.36
+    /// 扫描线只在取景框内往返
+    var region: CGRect
+    var screenWidth: CGFloat
 
-            // 由时间驱动上下往返（2 秒一轮），不依赖 withAnimation 的状态切换，
-            // 避免出现"扫描线卡在中间不动"
-            TimelineView(.animation) { context in
-                let t = context.date.timeIntervalSinceReferenceDate
-                let phase = sin(t * Double.pi)
-                ScanLine(barWidth: travelRange * 2.4)
-                    .position(
-                        x: geometry.size.width / 2,
-                        y: geometry.size.height / 2 + travelRange * phase
-                    )
-            }
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            // 0..1 往返，2 秒一轮；由时间驱动，避免 withAnimation 在部分系统上不启动
+            let phase = (sin(t * Double.pi) + 1) / 2
+            let top = region.minY + 10
+            let bottom = region.maxY - 10
+            ScanLine(barWidth: screenWidth * 1.3)
+                .position(
+                    x: screenWidth / 2,
+                    y: top + (bottom - top) * phase
+                )
         }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - 取景框四角
+struct ScanFrameOverlay: View {
+    var region: CGRect
+
+    var body: some View {
+        Canvas { ctx, _ in
+            guard region.width > 2, region.height > 2 else { return }
+            // 极淡整框，提示可识别范围
+            ctx.stroke(
+                Path(roundedRect: region, cornerRadius: 16),
+                with: .color(.white.opacity(0.13)),
+                style: StrokeStyle(lineWidth: 1)
+            )
+            // 四角加粗的 L 形角标
+            let arm: CGFloat = min(28, min(region.width, region.height) * 0.12)
+            var corners = Path()
+            // 左上
+            corners.move(to: CGPoint(x: region.minX, y: region.minY + arm))
+            corners.addLine(to: CGPoint(x: region.minX, y: region.minY + 8))
+            corners.addQuadCurve(to: CGPoint(x: region.minX + 8, y: region.minY),
+                                 control: CGPoint(x: region.minX, y: region.minY))
+            corners.addLine(to: CGPoint(x: region.minX + arm, y: region.minY))
+            // 右上
+            corners.move(to: CGPoint(x: region.maxX - arm, y: region.minY))
+            corners.addLine(to: CGPoint(x: region.maxX - 8, y: region.minY))
+            corners.addQuadCurve(to: CGPoint(x: region.maxX, y: region.minY + 8),
+                                 control: CGPoint(x: region.maxX, y: region.minY))
+            corners.addLine(to: CGPoint(x: region.maxX, y: region.minY + arm))
+            // 左下
+            corners.move(to: CGPoint(x: region.minX, y: region.maxY - arm))
+            corners.addLine(to: CGPoint(x: region.minX, y: region.maxY - 8))
+            corners.addQuadCurve(to: CGPoint(x: region.minX + 8, y: region.maxY),
+                                 control: CGPoint(x: region.minX, y: region.maxY))
+            corners.addLine(to: CGPoint(x: region.minX + arm, y: region.maxY))
+            // 右下
+            corners.move(to: CGPoint(x: region.maxX - arm, y: region.maxY))
+            corners.addLine(to: CGPoint(x: region.maxX - 8, y: region.maxY))
+            corners.addQuadCurve(to: CGPoint(x: region.maxX, y: region.maxY - 8),
+                                 control: CGPoint(x: region.maxX, y: region.maxY))
+            corners.addLine(to: CGPoint(x: region.maxX, y: region.maxY - arm))
+
+            ctx.stroke(corners, with: .color(.white.opacity(0.92)),
+                       style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+        }
+        .allowsHitTesting(false)
     }
 }
 
