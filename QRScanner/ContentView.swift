@@ -166,6 +166,11 @@ struct ContentView: View {
                                 onEnd: { _ in
                                     snapZoom()
                                     hideDialSoon()
+                                },
+                                onPick: { stop in
+                                    zoom = stop
+                                    scannerController?.setZoom(stop, switchLens: true)
+                                    hideDialSoon()
                                 }
                             )
                             .frame(height: 148)
@@ -2364,18 +2369,20 @@ private struct FullPhotoView: View {
     }
 }
 
-// MARK: - 变焦转盘（和系统相机同一套交互：拖动旋钮，档位吸附）
+// MARK: - 变焦转盘（对齐系统相机：整块圆盘 + 跟随旋转的刻度与焦段标注）
 struct ZoomDialView: View {
     var stops: [CGFloat]
     var maxZoom: CGFloat
     @Binding var zoom: CGFloat
     var onLive: (CGFloat) -> Void
     var onEnd: (CGFloat) -> Void
+    var onPick: (CGFloat) -> Void
 
     @State private var baseNorm: Double?
 
     private let low: CGFloat = 0.5
-    private let span: Double = 104
+    /// 可见弧段角度（度）
+    private let span: Double = 112
 
     private func norm(_ z: CGFloat) -> Double {
         let l = log(Double(low))
@@ -2385,76 +2392,110 @@ struct ZoomDialView: View {
         return min(max(v, 0), 1)
     }
 
+    private func zoom(forNorm n: Double) -> CGFloat {
+        let l = log(Double(low))
+        let h = log(Double(max(maxZoom, 1)))
+        return CGFloat(exp(l + min(max(n, 0), 1) * (h - l)))
+    }
+
     private func stopLabel(_ z: CGFloat) -> String {
         abs(z - z.rounded()) < 0.05 ? "\(Int(z.rounded()))" : String(format: "%.1f", z)
+    }
+
+    /// 等效焦段：以 1x = 24mm 折算，跟系统相机标注一致
+    private func mmLabel(_ z: CGFloat) -> String {
+        "\(Int((24 * z).rounded()))MM"
     }
 
     var body: some View {
         GeometryReader { geo in
             let width = max(geo.size.width, 1)
+            let height = max(geo.size.height, 1)
+            let radius = Double(width) * 0.86
+            let centerY = Double(height) + radius - 30
+            let center = CGPoint(x: Double(width) / 2, y: centerY)
+            let halfSpan = span / 2
 
-            Canvas { ctx, size in
-                let cx = size.width / 2
-                let cy = size.height + 168
-                let radius = Double(size.height) + 168 - 20
+            Canvas { ctx, _ in
                 let base = norm(zoom)
 
-                // 弧带：半透明深色圆盘的一段
-                var band = Path()
-                band.addArc(
-                    center: CGPoint(x: cx, y: cy),
-                    radius: radius,
-                    startAngle: .degrees(-90 - span / 2),
-                    endAngle: .degrees(-90 + span / 2),
-                    clockwise: false
-                )
-                ctx.stroke(band, with: .color(.black.opacity(0.34)),
-                           style: StrokeStyle(lineWidth: 94, lineCap: .butt))
+                // 圆盘：铺满下半屏的一段，边缘就是刻度所在的弧
+                var disc = Path()
+                disc.addArc(center: center, radius: radius,
+                            startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
+                disc.closeSubpath()
+                ctx.fill(disc, with: .linearGradient(
+                    Gradient(colors: [Color.black.opacity(0.46), Color.black.opacity(0.20)]),
+                    startPoint: CGPoint(x: 0, y: centerY - radius),
+                    endPoint: CGPoint(x: 0, y: centerY)
+                ))
 
-                // 刻度
-                for index in 0...72 {
-                    let n = Double(index) / 72.0
+                // 弧顶细高光
+                var rim = Path()
+                rim.addArc(center: center, radius: radius,
+                           startAngle: .degrees(-90 - halfSpan), endAngle: .degrees(-90 + halfSpan),
+                           clockwise: false)
+                ctx.stroke(rim, with: .color(.white.opacity(0.14)),
+                           style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+
+                // 刻度：跟着滚动
+                for index in 0...220 {
+                    let n = Double(index) / 220.0
                     let delta = (n - base) * span
-                    guard abs(delta) <= span / 2 else { continue }
+                    guard abs(delta) <= halfSpan else { continue }
                     let rad = (delta - 90) * Double.pi / 180
                     let dx = cos(rad)
                     let dy = sin(rad)
-                    let isMajor = index % 9 == 0
-                    let outerR = radius
-                    let innerR = radius - (isMajor ? 16 : 8)
+                    let isMajor = index % 11 == 0
+                    let innerR = radius - (isMajor ? 24 : 11)
                     var tick = Path()
-                    tick.move(to: CGPoint(x: Double(cx) + dx * innerR, y: Double(cy) + dy * innerR))
-                    tick.addLine(to: CGPoint(x: Double(cx) + dx * outerR, y: Double(cy) + dy * outerR))
-                    ctx.stroke(tick, with: .color(.white.opacity(isMajor ? 0.9 : 0.45)),
-                               style: StrokeStyle(lineWidth: isMajor ? 2 : 1, lineCap: .round))
+                    tick.move(to: CGPoint(x: center.x + dx * innerR, y: center.y + dy * innerR))
+                    tick.addLine(to: CGPoint(x: center.x + dx * (radius - 2), y: center.y + dy * (radius - 2)))
+                    ctx.stroke(tick, with: .color(.white.opacity(isMajor ? 0.88 : 0.34)),
+                               style: StrokeStyle(lineWidth: isMajor ? 2.2 : 1, lineCap: .round))
                 }
 
-                // 档位标签
+                // 档位：数字 + 焦段，随弧旋转
                 for stop in stops {
                     let delta = (norm(stop) - base) * span
-                    guard abs(delta) <= span / 2 - 8 else { continue }
+                    guard abs(delta) <= halfSpan - 12 else { continue }
                     let rad = (delta - 90) * Double.pi / 180
-                    let r = radius - 36
-                    let point = CGPoint(x: Double(cx) + cos(rad) * r, y: Double(cy) + sin(rad) * r)
-                    let label = Text(stopLabel(stop))
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.88))
-                    ctx.draw(label, at: point)
+                    let r = radius - 50
+                    let point = CGPoint(x: center.x + cos(rad) * r, y: center.y + sin(rad) * r)
+                    ctx.drawLayer { layer in
+                        layer.translateBy(x: point.x, y: point.y)
+                        layer.rotate(by: .degrees(delta))
+                        layer.draw(
+                            Text(stopLabel(stop))
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundColor(.white),
+                            at: CGPoint(x: 0, y: -9)
+                        )
+                        layer.draw(
+                            Text(mmLabel(stop))
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundColor(.white.opacity(0.42)),
+                            at: CGPoint(x: 0, y: 11)
+                        )
+                    }
                 }
 
-                // 顶端指针
+                // 指针
                 var pointer = Path()
-                pointer.move(to: CGPoint(x: cx - 6, y: cy - radius - 11))
-                pointer.addLine(to: CGPoint(x: cx + 6, y: cy - radius - 11))
-                pointer.addLine(to: CGPoint(x: cx, y: cy - radius + 3))
+                pointer.move(to: CGPoint(x: center.x - 6, y: centerY - radius - 12))
+                pointer.addLine(to: CGPoint(x: center.x + 6, y: centerY - radius - 12))
+                pointer.addLine(to: CGPoint(x: center.x, y: centerY - radius + 2))
                 pointer.closeSubpath()
                 ctx.fill(pointer, with: .color(.yellow))
 
                 // 当前倍数
-                let current = Text(String(format: "%.1fx", zoom))
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(.yellow)
-                ctx.draw(current, at: CGPoint(x: cx, y: cy - radius + 42))
+                let current = String(format: "%.1fx", zoom)
+                ctx.draw(
+                    Text(current)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(.yellow),
+                    at: CGPoint(x: center.x, y: centerY - radius + 62)
+                )
             }
             .contentShape(Rectangle())
             .gesture(
@@ -2462,15 +2503,30 @@ struct ZoomDialView: View {
                     .onChanged { value in
                         if baseNorm == nil { baseNorm = norm(zoom) }
                         guard let base = baseNorm else { return }
-                        let n = min(max(base - Double(value.translation.width) / Double(width) * 0.85, 0), 1)
-                        let l = log(Double(low))
-                        let h = log(Double(max(maxZoom, 1)))
-                        let target = CGFloat(exp(l + n * (h - l)))
-                        onLive(min(max(target, low), maxZoom))
+                        let moved = Double(value.translation.width)
+                        guard abs(moved) > 0.5 else { return }
+                        let n = min(max(base - moved / Double(width) * 0.9, 0), 1)
+                        onLive(zoom(forNorm: n))
                     }
-                    .onEnded { _ in
+                    .onEnded { value in
+                        let moved = abs(value.translation.width) + abs(value.translation.height)
                         baseNorm = nil
-                        onEnd(zoom)
+                        if moved < 8 {
+                            // 点选档位（和系统相机一样点数字就切换）
+                            let base = norm(zoom)
+                            var best: (CGFloat, CGFloat)?
+                            for stop in stops {
+                                let delta = (norm(stop) - base) * span
+                                let rad = (delta - 90) * Double.pi / 180
+                                let r = radius - 50
+                                let p = CGPoint(x: center.x + cos(rad) * r, y: center.y + sin(rad) * r)
+                                let d = hypot(value.location.x - p.x, value.location.y - p.y)
+                                if d < 48, best == nil || d < best!.1 { best = (stop, d) }
+                            }
+                            if let pick = best?.0 { onPick(pick) }
+                        } else {
+                            onEnd(zoom)
+                        }
                     }
             )
         }
