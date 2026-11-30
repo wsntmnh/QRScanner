@@ -507,10 +507,8 @@ struct ContentView: View {
             Text(errorMessage)
         }
         .onAppear {
-            // 本机缺品牌 / 设置时从云端快照补回来：放到异步，等界面起好后执行
-            DispatchQueue.main.async {
-                ICloudBackupManager.shared.startupRestore()
-            }
+            // 云端快照的解码与补数据由 ICloudBackupManager 自己在后台完成，
+            // 这里不再触发，避免首屏同步解一份大 JSON
             // 手电筒状态完全由相机层通知驱动，保证与设备实际状态一致
             NotificationCenter.default.addObserver(forName: QRScannerViewController.torchStateDidChangeNotification, object: nil, queue: .main) { notification in
                 if let isOn = notification.userInfo?["isOn"] as? Bool {
