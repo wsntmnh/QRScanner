@@ -44,13 +44,17 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     private var videoDataOutput: AVCaptureVideoDataOutput?
     private let frameQueue = DispatchQueue(label: "com.shidongliang.qrscanner.frames", qos: .userInitiated)
     private var lastVisionDate = Date.distantPast
-    private let visionInterval: TimeInterval = 0.35
+    /// 0.5 秒一次足够：元数据通道是实时识别的，这里只是兜底；0.35 秒会让 CPU 长期高负载
+    private let visionInterval: TimeInterval = 0.5
     // MARK: - 车架号（钢印）自动识别
     /// 钢印打刻字没有条码，条码通道读不出来：这里在视频帧上跑文字识别，
     /// 命中 17 位车架号（优先校验位对得上的）就自动出结果，不用手动拍照
     private let vinQueue = DispatchQueue(label: "com.shidongliang.qrscanner.vin", qos: .userInitiated)
     private var lastVINDate = Date.distantPast
-    private let vinInterval: TimeInterval = 0.8
+    /// 车架号 OCR 是整套流程里最耗电的一步，1.0 秒一次并轮流只跑一个方向
+    private let vinInterval: TimeInterval = 1.0
+    /// 每次只试一个方向，轮流覆盖：3 秒走完一圈，比每次跑三个方向的 CPU 占用低约 2/3
+    private var vinOrientationIndex = 0
     private var vinBusy = false
     private var pendingVIN: String?
     private var pendingVINCount = 0
@@ -605,8 +609,12 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             // 视频帧输出：给 Vision 兜底识别用（一维码识别率明显高于纯元数据输出）
             let videoDataOutput = AVCaptureVideoDataOutput()
             videoDataOutput.alwaysDiscardsLateVideoFrames = true
+            // 只给 Vision 用，不需要原始全分辨率（.photo 预设下是 4032×3024，每帧 20MB+，
+            // 30fps 光是内存带宽就非常费电）。1280×960 对框内识别足够。
             videoDataOutput.videoSettings = [
-                kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+                kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange),
+                kCVPixelBufferWidthKey as String: 1280,
+                kCVPixelBufferHeightKey as String: 960
             ]
             if session.canAddOutput(videoDataOutput) {
                 session.addOutput(videoDataOutput)
@@ -771,33 +779,16 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         lastVINDate = now
         vinBusy = true
 
-        var copy: CVPixelBuffer?
-        let attrs: [CFString: Any] = [kCVPixelBufferIOSurfacePropertiesKey: [:]]
-        CVPixelBufferCreate(
-            kCFAllocatorDefault,
-            CVPixelBufferGetWidth(pixelBuffer),
-            CVPixelBufferGetHeight(pixelBuffer),
-            CVPixelBufferGetPixelFormatType(pixelBuffer),
-            attrs as CFDictionary,
-            &copy
-        )
-        guard let buffer = copy else {
-            vinBusy = false
-            return
-        }
-        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
-        CVPixelBufferLockBaseAddress(buffer, [])
-        if let src = CVPixelBufferGetBaseAddress(pixelBuffer),
-           let dst = CVPixelBufferGetBaseAddress(buffer) {
-            let bytes = min(CVPixelBufferGetDataSize(pixelBuffer), CVPixelBufferGetDataSize(buffer))
-            memcpy(dst, src, bytes)
-        }
-        CVPixelBufferUnlockBaseAddress(buffer, [])
-        CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly)
-
+        // 原来是每次新建一块缓冲 + memcpy 整帧（.photo 预设下 20MB 起），
+        // 一秒一次纯属白烧电。改成 retain 住这块 pixel buffer 直接用，识别完再释放。
+        CFRetain(pixelBuffer)
         vinQueue.async { [weak self] in
-            guard let self else { return }
-            let match = self.recognizeVIN(in: buffer)
+            guard let self else {
+                CFRelease(pixelBuffer)
+                return
+            }
+            let match = self.recognizeVIN(in: pixelBuffer)
+            CFRelease(pixelBuffer)
             DispatchQueue.main.async {
                 self.vinBusy = false
                 if let match {
@@ -814,32 +805,49 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     private func recognizeVIN(in pixelBuffer: CVPixelBuffer) -> (vin: String, score: Int)? {
         // 只认取景框内的文字：先把画面裁到框内，框外内容不参与识别
         guard let scanImage = scanRegionCIImage(for: pixelBuffer) else { return nil }
-        var best: (vin: String, score: Int)?
-        for orientation in [CGImagePropertyOrientation.right, .up, .left] {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = false
-            request.recognitionLanguages = ["en-US"]
-            // 已经是裁剪后的框内图像，三种方向都在框内找
-            let handler = VNImageRequestHandler(ciImage: scanImage, orientation: orientation, options: [:])
-            guard (try? handler.perform([request])) != nil, let results = request.results else { continue }
 
-            var joined = ""
-            for observation in results {
-                for candidate in observation.topCandidates(3) {
-                    if let match = VINOCR.bestMatch(in: candidate.string),
-                       best == nil || match.score > best!.score {
-                        best = (match.vin, match.score)
-                    }
-                }
-                if let line = observation.topCandidates(1).first?.string {
-                    joined += line
+        // 三个方向轮流试：钢印有竖排也有横排。单次只跑一个方向（3 秒覆盖一圈），
+        // 原来每次跑三个方向 + .accurate，是整套流程里最费电的一步。
+        let orientations: [CGImagePropertyOrientation] = [.up, .right, .left]
+        let orientation = orientations[vinOrientationIndex % orientations.count]
+        vinOrientationIndex += 1
+
+        // 先走 .fast：钢印字大、笔画实，fast 大多能认出来，速度是 accurate 的 3~5 倍。
+        // fast 没认到再补一次 accurate，保证难认的钢印不漏。
+        if let fast = runVINOCR(on: scanImage, orientation: orientation, level: .fast) {
+            return fast
+        }
+        return runVINOCR(on: scanImage, orientation: orientation, level: .accurate)
+    }
+
+    private func runVINOCR(
+        on image: CIImage,
+        orientation: CGImagePropertyOrientation,
+        level: VNRequestTextRecognitionLevel
+    ) -> (vin: String, score: Int)? {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = level
+        request.usesLanguageCorrection = false
+        request.recognitionLanguages = ["en-US"]
+        let handler = VNImageRequestHandler(ciImage: image, orientation: orientation, options: [:])
+        guard (try? handler.perform([request])) != nil, let results = request.results else { return nil }
+
+        var best: (vin: String, score: Int)?
+        var joined = ""
+        for observation in results {
+            for candidate in observation.topCandidates(3) {
+                if let match = VINOCR.bestMatch(in: candidate.string),
+                   best == nil || match.score > best!.score {
+                    best = (match.vin, match.score)
                 }
             }
-            // 反光把钢印切成两段时，单行读不全，拼接后再找一次
-            if let match = VINOCR.bestMatch(in: joined), best == nil || match.score > best!.score {
-                best = (match.vin, match.score)
+            if let line = observation.topCandidates(1).first?.string {
+                joined += line
             }
+        }
+        // 反光把钢印切成两段时，单行读不全，拼接后再找一次
+        if let match = VINOCR.bestMatch(in: joined), best == nil || match.score > best!.score {
+            best = (match.vin, match.score)
         }
         return best
     }
