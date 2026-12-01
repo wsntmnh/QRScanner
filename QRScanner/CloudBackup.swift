@@ -116,28 +116,34 @@ final class CloudBackupManager: ObservableObject {
     /// iCloud 云盘里的备份文件名
     private static let cloudFileName = "QRScanner-备份.json"
 
-    /// 取 iCloud 云盘容器下的 Documents 目录（首次访问较慢，必须在后台线程调用）
-    private func ubiquityDocumentsURL() -> URL? {
+    /// 取 iCloud 云盘容器下的 Documents 目录。
+    /// url(forUbiquityContainerIdentifier:) 在 iCloud 未登录 / 权限没生效时会长时间阻塞
+    /// （界面上就是"一直显示备份中"），所以放到独立队列里最多等 6 秒，超时就当不可用。
+    private func ubiquityDocumentsURL(timeout: TimeInterval = 6) -> URL? {
         let candidates = containerIdentifiers + ubiquityContainers
-        for id in candidates {
-            if let url = FileManager.default.url(forUbiquityContainerIdentifier: id)?
-                .appendingPathComponent("Documents", isDirectory: true) {
-                if !FileManager.default.fileExists(atPath: url.path) {
-                    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let semaphore = DispatchSemaphore(value: 0)
+        var resolved: URL?
+
+        DispatchQueue.global(qos: .utility).async {
+            for id in candidates {
+                if let base = FileManager.default.url(forUbiquityContainerIdentifier: id) {
+                    resolved = base.appendingPathComponent("Documents", isDirectory: true)
+                    break
                 }
-                return url
             }
-        }
-        // 没有明确容器标识时，传 nil 拿默认容器（只有真的拿到权限才会返回）
-        if candidates.isEmpty,
-           let url = FileManager.default.url(forUbiquityContainerIdentifier: nil)?
-            .appendingPathComponent("Documents", isDirectory: true) {
-            if !FileManager.default.fileExists(atPath: url.path) {
-                try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            if resolved == nil, candidates.isEmpty,
+               let base = FileManager.default.url(forUbiquityContainerIdentifier: nil) {
+                resolved = base.appendingPathComponent("Documents", isDirectory: true)
             }
-            return url
+            semaphore.signal()
         }
-        return nil
+
+        if semaphore.wait(timeout: .now() + timeout) == .timedOut { return nil }
+        guard let url = resolved else { return nil }
+        if !FileManager.default.fileExists(atPath: url.path) {
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        }
+        return url
     }
 
     // MARK: - 备份
