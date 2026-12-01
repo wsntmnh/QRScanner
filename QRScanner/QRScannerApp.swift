@@ -37,8 +37,8 @@ struct RootView: View {
         }
         .preferredColorScheme(showSplash ? .dark : nil)
         .task {
-            // 启动即把「背景模式」落到窗口上，之后系统外观变化能实时同步
-            AppearanceController.apply(AppearanceController.current)
+            // 主题固定跟随系统：清掉历史遗留的强制外观
+            AppearanceController.apply(UIUserInterfaceStyle.unspecified)
             try? await Task.sleep(nanoseconds: UInt64(splashHold * 1_000_000_000))
             withAnimation(.easeInOut(duration: splashFade)) {
                 showSplash = false
