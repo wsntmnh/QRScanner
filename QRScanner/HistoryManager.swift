@@ -137,13 +137,16 @@ class HistoryManager: ObservableObject {
     }
 
     func searchRecords(query: String) -> [ScanRecord] {
-        guard !query.isEmpty else { return records }
-        let lowerQuery = query.lowercased()
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return records }
+        let lowerQuery = trimmed.lowercased()
+        // 关键词里没有数字/日期符号时不必比对时间，省掉逐条格式化
+        let needsTimeMatch = lowerQuery.contains { $0.isNumber || $0 == "-" || $0 == ":" || $0 == " " }
         return records.filter {
             $0.content.lowercased().contains(lowerQuery) ||
-            $0.formattedTime.lowercased().contains(lowerQuery) ||
             $0.symbology.lowercased().contains(lowerQuery) ||
-            $0.typeName.lowercased().contains(lowerQuery)
+            $0.typeName.lowercased().contains(lowerQuery) ||
+            (needsTimeMatch && $0.formattedTime.contains(lowerQuery))
         }
     }
 
@@ -154,9 +157,12 @@ class HistoryManager: ObservableObject {
         var added = 0
         var duplicates = 0
         var merged = records
+        // 用集合判重：原来是逐条线性扫描，导入几千条会明显卡住
+        var seen = Set<String>()
+        for item in merged { seen.insert("\(item.content)|\(item.direction?.rawValue ?? "")") }
         for item in incoming {
-            let isDuplicate = merged.contains { $0.content == item.content && $0.direction == item.direction }
-            if isDuplicate {
+            let key = "\(item.content)|\(item.direction?.rawValue ?? "")"
+            if !seen.insert(key).inserted {
                 duplicates += 1
                 continue
             }
