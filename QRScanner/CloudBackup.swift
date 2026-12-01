@@ -244,14 +244,48 @@ final class CloudBackupManager: ObservableObject {
     // MARK: - 恢复
 
     /// iCloud 云盘 → 键值 → 本机快照，取到就用。记录去重合并，品牌只补缺，设置覆盖。
+    /// 恢复：iCloud 云盘 → 键值 → 本机快照。
+    /// 刚装好 App 时 iCloud 里的文件往往是"没下载"的占位状态，键值也要几秒才从服务器拉下来，
+    /// 一次性读会直接拿到 nil，所以要主动触发下载并轮询等待，最多约 16 秒。
     func restore(completion: @escaping ((source: String, added: Int, duplicates: Int, total: Int, brands: Int, settings: Int)?) -> Void) {
         ioQueue.async { [weak self] in
-            guard let self, let (data, source) = self.payloadData() else {
+            guard let self else {
                 DispatchQueue.main.async { completion(nil) }
                 return
             }
+            _ = self.kv.synchronize()
+
+            var found: (Data, String)?
+            for attempt in 0..<Self.restoreAttempts {
+                if let hit = self.payloadData(attempt: attempt) {
+                    found = hit
+                    break
+                }
+                let text: String
+                if attempt == 0 {
+                    text = "正在从 iCloud 拉取备份…"
+                } else {
+                    text = "正在从 iCloud 拉取备份…（\(attempt + 1)/\(Self.restoreAttempts)）"
+                }
+                DispatchQueue.main.async { self.lastMessage = text }
+                Thread.sleep(forTimeInterval: Self.restoreInterval)
+                if attempt % 2 == 1 { _ = self.kv.synchronize() }
+            }
+
+            guard let (data, source) = found else {
+                DispatchQueue.main.async {
+                    self.lastMessage = self.hasAnyICloudEntitlement
+                        ? "iCloud 云盘和键值都没有读到备份，本机也没有快照。点「iCloud 检测」看看哪一步不通"
+                        : "当前签名没有 iCloud 权限，只能读本机快照。跨设备请用「导出备份文件」→「导入备份文件」"
+                    completion(nil)
+                }
+                return
+            }
             guard let snapshot = BackupFileManager.shared.decodeSnapshot(data) else {
-                DispatchQueue.main.async { completion(nil) }
+                DispatchQueue.main.async {
+                    self.lastMessage = "读到的备份文件格式不对，无法解析"
+                    completion(nil)
+                }
                 return
             }
             let outcome = HistoryManager.shared.importRecords(snapshot.records)
@@ -262,24 +296,90 @@ final class CloudBackupManager: ObservableObject {
         }
     }
 
-    private func payloadData() -> (Data, String)? {
+    private static let restoreAttempts = 20
+    private static let restoreInterval: TimeInterval = 0.8
+
+    private func payloadData(attempt: Int) -> (Data, String)? {
         // ① iCloud 云盘
         if hasAnyICloudEntitlement, let dir = ubiquityDocumentsURL() {
-            let file = dir.appendingPathComponent(Self.cloudFileName)
-            if let data = try? Data(contentsOf: file), !data.isEmpty {
+            if let data = readCloudFile(in: dir, attempt: attempt) {
                 return (data, "iCloud 云盘")
             }
         }
         // ② iCloud 键值
         if hasKVSEntitlement {
-            _ = kv.synchronize()
-            if let data = kv.data(forKey: Keys.snapshot) { return (data, "iCloud 键值") }
+            if let data = kv.data(forKey: Keys.snapshot), !data.isEmpty {
+                return (data, "iCloud 键值")
+            }
             for key in Keys.legacy {
-                if let data = kv.data(forKey: key) { return (data, "iCloud 键值(旧版)") }
+                if let data = kv.data(forKey: key), !data.isEmpty {
+                    return (data, "iCloud 键值(旧版)")
+                }
             }
         }
-        // ③ 本机快照
-        if let data = try? Data(contentsOf: Self.snapshotURL) { return (data, "本机快照") }
+        // ③ 本机快照：放在后面几轮再读，免得抢先返回旧数据
+        if attempt >= 2, let data = try? Data(contentsOf: Self.snapshotURL), !data.isEmpty {
+            return (data, "本机快照")
+        }
         return nil
     }
+
+    /// 读云盘备份文件；如果是"没下载"的占位文件，主动触发下载，下一轮再读
+    private func readCloudFile(in dir: URL, attempt: Int) -> Data? {
+        let fm = FileManager.default
+        let target = dir.appendingPathComponent(Self.cloudFileName)
+
+        if !fm.fileExists(atPath: target.path) {
+            // 文件在 iCloud 上但还没落地，前几轮试着催一下下载
+            if attempt < 4 { try? fm.startDownloadingUbiquitousItem(at: target) }
+            return nil
+        }
+        if let values = try? target.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]),
+           values.ubiquitousItemDownloadingStatus != .current {
+            try? fm.startDownloadingUbiquitousItem(at: target)
+            return nil
+        }
+        guard let data = try? Data(contentsOf: target), !data.isEmpty else { return nil }
+        return data
+    }
+
+    // MARK: - 诊断
+
+    /// 给「iCloud 检测」用：把每个环节的实况列出来
+    func diagnostics(completion: @escaping (String) -> Void) {
+        ioQueue.async { [weak self] in
+            guard let self else { return }
+            var lines: [String] = []
+            lines.append("Bundle：\(Bundle.main.bundleIdentifier ?? "-")")
+            lines.append("iCloud 登录：\(FileManager.default.ubiquityIdentityToken == nil ? "否（请到系统设置登录）" : "是")")
+            lines.append("键值标识符：\(self.kvsIdentifier ?? "无")")
+            lines.append("容器：\(self.containerIdentifiers.first ?? "无")")
+            lines.append("Documents 容器：\(self.ubiquityContainers.first ?? "无")")
+
+            if self.hasAnyICloudEntitlement, let dir = self.ubiquityDocumentsURL(timeout: 3) {
+                let file = dir.appendingPathComponent(Self.cloudFileName)
+                let attrs = try? FileManager.default.attributesOfItem(atPath: file.path)
+                let size = (attrs?[.size] as? NSNumber)?.intValue ?? 0
+                lines.append("云盘目录：可用")
+                lines.append("云盘备份文件：\(size > 0 ? "\(size / 1024) KB" : (FileManager.default.fileExists(atPath: file.path) ? "占位未下载" : "没有"))")
+            } else {
+                lines.append("云盘目录：不可用")
+            }
+
+            _ = self.kv.synchronize()
+            if let data = self.kv.data(forKey: Keys.snapshot) {
+                lines.append("键值数据：\(data.count / 1024) KB")
+            } else {
+                lines.append("键值数据：没有")
+            }
+
+            let snapshotSize = (try? Data(contentsOf: Self.snapshotURL))?.count ?? 0
+            lines.append("本机快照：\(snapshotSize > 0 ? "\(snapshotSize / 1024) KB" : "没有")")
+            lines.append("当前记录数：\(HistoryManager.shared.records.count)")
+
+            let text = lines.joined(separator: "\n")
+            DispatchQueue.main.async { completion(text) }
+        }
+    }
+
 }
