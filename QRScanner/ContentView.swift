@@ -1313,9 +1313,9 @@ struct GlassIconBadge: View {
         Image(systemName: systemName)
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(.white)
-            .frame(width: 29, height: 29)
+            .frame(width: 30, height: 30)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(tint)
             )
     }
@@ -1358,7 +1358,7 @@ struct GlassRow<Trailing: View>: View {
             Spacer(minLength: 6)
             trailing
         }
-        .padding(.vertical, 11)
+        .padding(.vertical, 13)
         .contentShape(Rectangle())
     }
 }
@@ -1396,7 +1396,7 @@ struct GlassToggleRow: View {
                 .labelsHidden()
                 .tint(Color(uiColor: .systemGreen))
         }
-        .padding(.vertical, 9)
+        .padding(.vertical, 12)
         .contentShape(Rectangle())
     }
 }
@@ -1415,7 +1415,7 @@ struct GlassDivider: View {
         Rectangle()
             .fill(Color(uiColor: .separator).opacity(0.6))
             .frame(height: 0.5)
-            .padding(.leading, 41)
+            .padding(.leading, 42)
     }
 }
 
@@ -1482,7 +1482,7 @@ struct SettingsView: View {
             ZStack {
                 GlassBackdrop()
                 ScrollView(showsIndicators: false) {
-                    LazyVStack(spacing: 22) {
+                    LazyVStack(spacing: 26) {
                         headerCard
                         appearanceSection
                         ruleSection
@@ -1498,7 +1498,7 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("设置")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button { dismiss() } label: {
@@ -1628,7 +1628,7 @@ struct SettingsView: View {
                 }
                 Slider(value: $settings.scanGlassTransparency, in: 0...1, step: 0.05)
                     .tint(Color(uiColor: .systemGreen))
-                    .padding(.leading, 41)
+                    .padding(.leading, 42)
                 HStack {
                     Text("浓（默认）")
                     Spacer()
@@ -1636,7 +1636,7 @@ struct SettingsView: View {
                 }
                 .font(.system(size: 11))
                 .foregroundStyle(Color(uiColor: .tertiaryLabel))
-                .padding(.leading, 41)
+                .padding(.leading, 42)
             }
             .padding(.vertical, 12)
         }
