@@ -45,6 +45,8 @@ struct ScanRecord: Identifiable, Codable, Equatable {
     private static let sharedFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
+        // 格式串只设置一次：原来每次取 formattedTime 都改它，会打断内部缓存，列表滚动和搜索都很慢
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
         return formatter
     }()
     
@@ -84,9 +86,7 @@ struct ScanRecord: Identifiable, Codable, Equatable {
     }
     
     var formattedTime: String {
-        let formatter = ScanRecord.sharedFormatter
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return formatter.string(from: timestamp)
+        ScanRecord.sharedFormatter.string(from: timestamp)
     }
     
     // 判断是二维码还是条形码
