@@ -49,6 +49,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     // MARK: - 车架号（钢印）自动识别
     /// 钢印打刻字没有条码，条码通道读不出来：这里在视频帧上跑文字识别，
     /// 命中 17 位车架号（优先校验位对得上的）就自动出结果，不用手动拍照
+    /// 复用一个 CIContext：每次新建都会重新编译内核，又慢又费电
+    private static let vinCIContext = CIContext(options: [.cacheIntermediates: false])
     private let vinQueue = DispatchQueue(label: "com.shidongliang.qrscanner.vin", qos: .userInitiated)
     private var lastVINDate = Date.distantPast
     /// 车架号 OCR 是整套流程里最耗电的一步，1.0 秒一次并轮流只跑一个方向
@@ -779,16 +781,15 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         lastVINDate = now
         vinBusy = true
 
-        // 原来是每次新建一块缓冲 + memcpy 整帧（.photo 预设下 20MB 起），
-        // 一秒一次纯属白烧电。改成 retain 住这块 pixel buffer 直接用，识别完再释放。
-        CFRetain(pixelBuffer)
+        // 原来是把整帧 memcpy 到一块新缓冲（.photo 预设下 20MB+，一秒一次纯属白烧电）。
+        // 现在只把取景框那一小块用 GPU 渲染到自己的小缓冲，体积降到约 1/10。
+        guard let crop = makeVINCropBuffer(from: pixelBuffer) else {
+            vinBusy = false
+            return
+        }
         vinQueue.async { [weak self] in
-            guard let self else {
-                CFRelease(pixelBuffer)
-                return
-            }
-            let match = self.recognizeVIN(in: pixelBuffer)
-            CFRelease(pixelBuffer)
+            guard let self else { return }
+            let match = self.recognizeVIN(in: CIImage(cvPixelBuffer: crop))
             DispatchQueue.main.async {
                 self.vinBusy = false
                 if let match {
@@ -801,10 +802,40 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         }
     }
 
-    /// 取景帧上跑一次文字识别，正反两种方向都试（钢印常常竖排）
-    private func recognizeVIN(in pixelBuffer: CVPixelBuffer) -> (vin: String, score: Int)? {
-        // 只认取景框内的文字：先把画面裁到框内，框外内容不参与识别
-        guard let scanImage = scanRegionCIImage(for: pixelBuffer) else { return nil }
+    /// 把取景框内的画面渲染到一块独立的小 pixel buffer（BGRA），交给后台做 OCR。
+    /// 好处是不用持有相机那帧大图，也不用整帧拷贝。
+    private func makeVINCropBuffer(from pixelBuffer: CVPixelBuffer) -> CVPixelBuffer? {
+        guard let roi = visionRegion(for: pixelBuffer) else { return nil }
+        let bw = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
+        let bh = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
+        let bounds = CGRect(x: 0, y: 0, width: bw, height: bh)
+        let rect = CGRect(x: roi.minX * bw, y: roi.minY * bh,
+                          width: roi.width * bw, height: roi.height * bh)
+            .integral
+            .intersection(bounds)
+        guard rect.width > 32, rect.height > 32 else { return nil }
+
+        let image = CIImage(cvPixelBuffer: pixelBuffer)
+            .cropped(to: rect)
+            .transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
+
+        var output: CVPixelBuffer?
+        let attrs: [CFString: Any] = [kCVPixelBufferIOSurfacePropertiesKey: [:]]
+        let status = CVPixelBufferCreate(
+            kCFAllocatorDefault,
+            Int(rect.width),
+            Int(rect.height),
+            kCVPixelFormatType_32BGRA,
+            attrs as CFDictionary,
+            &output
+        )
+        guard status == kCVReturnSuccess, let buffer = output else { return nil }
+        Self.vinCIContext.render(image, to: buffer)
+        return buffer
+    }
+
+    /// 框内画面（已裁好）上跑一次文字识别，方向轮流试（钢印常常竖排）
+    private func recognizeVIN(in scanImage: CIImage) -> (vin: String, score: Int)? {
 
         // 三个方向轮流试：钢印有竖排也有横排。单次只跑一个方向（3 秒覆盖一圈），
         // 原来每次跑三个方向 + .accurate，是整套流程里最费电的一步。
