@@ -227,9 +227,7 @@ class SettingsManager: ObservableObject {
     var backupSettingKeys: [String] {
         [autoSavePhotoKey, playShutterSoundKey, photoQualityKey, watermarkFontSizeKey,
          showLocationInWatermarkKey, watermarkColorKey, watermarkFontScaleKey,
-         watermarkCustomColorKey, recognizeAnyCodeKey, scanGlassTransparencyKey,
-         // 设置页外观（SwiftUI @AppStorage 写入，key 与 SettingsView 保持一致）
-         "settings_appearance"]
+         watermarkCustomColorKey, recognizeAnyCodeKey, scanGlassTransparencyKey]
     }
 
     /// 导出成「类型前缀 + 值」的字符串字典，方便塞进 JSON 快照
@@ -421,26 +419,10 @@ extension UIColor {
 }
 
 
-// MARK: - 外观（跟随系统 / 浅色 / 深色）
-/// SwiftUI 的 preferredColorScheme(nil) 在 sheet 里经常“退不回去”：
-/// 选过浅色/深色再切回跟随系统时，弹层仍停在上一套配色，系统外观变化也传不进来。
-/// 直接把设置落到窗口的 overrideUserInterfaceStyle 上最可靠，且全 App 生效。
+// MARK: - 外观
+/// 主题只保留「跟随系统」：启动时把窗口外观恢复为跟随系统，
+/// 顺带清掉旧版本可能存下的强制浅色/深色。
 enum AppearanceController {
-    static let key = "settings_appearance"
-
-    static var current: SettingsAppearance {
-        let raw = UserDefaults.standard.string(forKey: key) ?? SettingsAppearance.system.rawValue
-        return SettingsAppearance(rawValue: raw) ?? .system
-    }
-
-    static func apply(_ appearance: SettingsAppearance) {
-        switch appearance {
-        case .system: apply(UIUserInterfaceStyle.unspecified)
-        case .light: apply(UIUserInterfaceStyle.light)
-        case .dark: apply(UIUserInterfaceStyle.dark)
-        }
-    }
-
     static func apply(_ style: UIUserInterfaceStyle) {
         let work = {
             for scene in UIApplication.shared.connectedScenes {
