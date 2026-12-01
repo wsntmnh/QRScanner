@@ -324,10 +324,12 @@ struct DataExportView: View {
     /// 备份相关弹层统一走一个 sheet，避免同层多个 .sheet 互相顶掉（之前"导入没反应"就是这个）
     private enum BackupSheet: Identifiable {
         case export(URL)
+        case diag(String)
         case picker
         var id: String {
             switch self {
             case .export(let url): return "export-\(url.lastPathComponent)"
+            case .diag: return "diag"
             case .picker: return "picker"
             }
         }
@@ -804,9 +806,7 @@ struct DataExportView: View {
 
                 Button {
                     cloud.diagnostics { text in
-                        importTitle = "iCloud 检测"
-                        importMessage = text
-                        showImportAlert = true
+                        backupSheet = .diag(text)
                     }
                 } label: {
                     Label("iCloud 检测", systemImage: "stethoscope")
@@ -859,6 +859,8 @@ struct DataExportView: View {
             switch sheet {
             case .export(let url):
                 ExportPicker(url: url)
+            case .diag(let text):
+                DiagView(text: text)
             case .picker:
                 DocumentPicker(contentTypes: [.json]) { url in
                     handleImport(url)
@@ -906,6 +908,34 @@ struct DocumentPicker: UIViewControllerRepresentable {
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {}
+    }
+}
+
+// MARK: - iCloud 检测详情（可滚动、可复制）
+struct DiagView: View {
+    let text: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(text)
+                    .font(.system(size: 13, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .textSelection(.enabled)
+            }
+            .navigationTitle("iCloud 检测")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("复制") { UIPasteboard.general.string = text }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
     }
 }
 
