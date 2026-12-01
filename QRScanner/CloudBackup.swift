@@ -107,12 +107,30 @@ final class CloudBackupManager: ObservableObject {
 
         kv.set(data, forKey: Keys.snapshot)
         kv.set(Date().timeIntervalSince1970, forKey: Keys.time)
-        let synced = kv.synchronize()
+        _ = kv.synchronize()
 
-        lastMessage = synced
-            ? "\(reason)备份完成 · \(count) 条记录"
-            : "\(reason)备份已写入本机，iCloud 同步待重试"
-        return synced
+        // 读回校验：synchronize() 返回 true 并不代表真的写进去了
+        // （没权限、超出配额、桌面端 iCloud 未登录都可能返回 true 而实际为空），
+        // 之前"手动备份没反应"就是这里把失败当成功了。
+        let stored = kv.data(forKey: Keys.snapshot)
+        let verified = stored.map { $0.count == data.count } ?? false
+        if verified {
+            lastMessage = "\(reason)备份完成 · \(count) 条记录"
+            return true
+        }
+        lastMessage = "\(reason)备份已存本机快照，但 iCloud 没有接受写入（\(count) 条）。可改用「存到 iCloud Drive」跨设备备份。"
+        return false
+    }
+
+    /// 为什么 iCloud 直传不可用（给界面显示具体原因，避免只说"没权限"）
+    var unavailableReason: String {
+        if isAvailable { return "" }
+        return "当前签名不含 iCloud 键值存储权限（自签证书一般都没有），iCloud 直传不可用"
+    }
+
+    /// 手动备份到「文件」/ iCloud Drive：走系统保存面板，不需要任何 iCloud 权限
+    func makeExportFile() -> URL? {
+        BackupFileManager.shared.makeBackupFile()
     }
 
     // MARK: - 恢复
