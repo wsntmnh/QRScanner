@@ -78,6 +78,26 @@ final class CloudBackupManager: ObservableObject {
     }
 
     var hasKVSEntitlement: Bool { kvsIdentifier != nil }
+
+    /// 自签工具重签时经常原样保留描述文件里的通配符（Z5B9F6PC5C.*），
+    /// 系统要求这里必须是展开后的真实 App ID，否则键值只落在本机、不上传 iCloud。
+    var kvsExpanded: Bool {
+        guard let id = kvsIdentifier else { return false }
+        return !id.contains("*")
+    }
+
+    /// 真正能同步的键值通道
+    var kvsUsable: Bool { kvsExpanded }
+
+    /// 一句话结论，用于检测弹窗
+    var syncVerdict: String {
+        if !hasAnyICloudEntitlement { return "不可用 · 签名里没有 iCloud 权限" }
+        if containerIdentifiers.isEmpty {
+            return "自动同步不可用 · 描述文件没有 iCloud 容器（重签时被剥离）"
+        }
+        if !kvsExpanded { return "自动同步不可用 · 键值标识符通配符未展开" }
+        return "可用"
+    }
     var hasAnyICloudEntitlement: Bool {
         hasKVSEntitlement || !containerIdentifiers.isEmpty || !ubiquityContainers.isEmpty
     }
@@ -91,7 +111,9 @@ final class CloudBackupManager: ObservableObject {
             return "当前签名不含 iCloud 权限（描述文件里没有 ubiquity-kvstore-identifier / icloud-container-identifiers），iCloud 直传不可用"
         }
         var parts: [String] = []
-        if hasKVSEntitlement { parts.append("键值 \(kvsIdentifier ?? "")") }
+        if hasKVSEntitlement {
+            parts.append("键值 \(kvsIdentifier ?? "")\(kvsExpanded ? "" : "（通配符未展开，不会同步）")")
+        }
         if let first = containerIdentifiers.first { parts.append("容器 \(first)") }
         if !ubiquityContainers.isEmpty { parts.append("Documents 容器 \(ubiquityContainers[0])") }
         return "签名含 iCloud 能力：" + parts.joined(separator: "、")
@@ -191,8 +213,16 @@ final class CloudBackupManager: ObservableObject {
                 }
             }
 
+            // ②.5 标识符是通配符时，键值只会落本机，直接说明
+            if self.hasKVSEntitlement, !self.kvsExpanded {
+                self.finish(reason: reason, ok: false,
+                            message: "\(reason)备份只存了本机快照 · \(count) 条。签名的键值标识符仍是无展开的通配符（\(self.kvsIdentifier ?? "")），系统不会上传到 iCloud；换机请用「存到 iCloud 云盘 / 文件」",
+                            channel: "本机快照", completion: completion)
+                return
+            }
+
             // ③ iCloud 键值存储：上限 1MB
-            if self.hasKVSEntitlement {
+            if self.kvsUsable {
                 guard data.count < 900_000 else {
                     self.finish(reason: reason, ok: false,
                                 message: "\(reason)备份存了本机快照；记录较多（\(count) 条，\(data.count / 1024) KB）超过 iCloud 键值 1MB 上限，请用「导出备份文件」",
@@ -306,8 +336,8 @@ final class CloudBackupManager: ObservableObject {
                 return (data, "iCloud 云盘")
             }
         }
-        // ② iCloud 键值
-        if hasKVSEntitlement {
+        // ② iCloud 键值（通配符未展开时不读，读了也只是本机数据）
+        if kvsUsable {
             if let data = kv.data(forKey: Keys.snapshot), !data.isEmpty {
                 return (data, "iCloud 键值")
             }
@@ -352,7 +382,9 @@ final class CloudBackupManager: ObservableObject {
             var lines: [String] = []
             lines.append("Bundle：\(Bundle.main.bundleIdentifier ?? "-")")
             lines.append("iCloud 登录：\(FileManager.default.ubiquityIdentityToken == nil ? "否（请到系统设置登录）" : "是")")
-            lines.append("键值标识符：\(self.kvsIdentifier ?? "无")")
+            let rawID = self.kvsIdentifier ?? "无"
+            let idNote = self.kvsIdentifier == nil ? "" : (self.kvsExpanded ? "（已展开）" : "（通配符未展开 → 不上传）")
+            lines.append("键值标识符：\(rawID)\(idNote)")
             lines.append("容器：\(self.containerIdentifiers.first ?? "无")")
             lines.append("Documents 容器：\(self.ubiquityContainers.first ?? "无")")
 
@@ -376,6 +408,7 @@ final class CloudBackupManager: ObservableObject {
             let snapshotSize = (try? Data(contentsOf: Self.snapshotURL))?.count ?? 0
             lines.append("本机快照：\(snapshotSize > 0 ? "\(snapshotSize / 1024) KB" : "没有")")
             lines.append("当前记录数：\(HistoryManager.shared.records.count)")
+            lines.append("结论：\(self.syncVerdict)")
 
             let text = lines.joined(separator: "\n")
             DispatchQueue.main.async { completion(text) }
