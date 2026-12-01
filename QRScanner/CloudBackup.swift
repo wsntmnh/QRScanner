@@ -13,18 +13,28 @@
 
 import Foundation
 import Combine
+import UIKit
 
 final class CloudBackupManager: ObservableObject {
     static let shared = CloudBackupManager()
 
     private enum Keys {
-        static let snapshot = "qrscanner.snapshot.v3"
-        static let time = "qrscanner.snapshot.v3.time"
-        static let legacy = ["qrscanner.snapshot.v2", "qrscanner.snapshot.v1"]
         static let auto = "qrscanner.backup.auto.v1"
         static let localTime = "qrscanner.backup.lastTime.v1"
-        static let probe = "qrscanner.probe.v1"
+        /// 旧版键名（换包名之前的命名空间），恢复时一并兼容读取
+        static let legacy = [
+            "qrscanner.snapshot.v3",
+            "qrscanner.snapshot.v2",
+            "qrscanner.snapshot.v1"
+        ]
     }
+
+    /// 键名带上 Bundle ID：换签名 / 换包名后不会读到旧命名空间的残留数据，
+    /// 也能直接判断"云端这条数据是不是本 App ID 写的"
+    private var appTag: String { Bundle.main.bundleIdentifier ?? "unknown" }
+    private var snapshotKey: String { "qrscanner.\(appTag).snapshot.v4" }
+    private var timeKey: String { "qrscanner.\(appTag).time.v4" }
+    private var probeKey: String { "qrscanner.\(appTag).probe.v4" }
 
     private let kv = NSUbiquitousKeyValueStore.default
     private let defaults = UserDefaults.standard
@@ -39,11 +49,37 @@ final class CloudBackupManager: ObservableObject {
     /// 最近一次备份实际落到了哪个通道
     @Published private(set) var lastChannel: String = ""
 
+    /// 写进云端用来看"这条数据是哪台设备、什么时候写的"
+    private var deviceTag: String {
+        let name = UIDevice.current.name
+        let model = UIDevice.current.model
+        let stamp = Int(Date().timeIntervalSince1970)
+        return "\(name)|\(model)|\(stamp)"
+    }
+
     private init() {
         autoEnabled = (defaults.object(forKey: Keys.auto) as? Bool) ?? true
         if let stamp = defaults.object(forKey: Keys.localTime) as? Double {
             lastBackup = Date(timeIntervalSince1970: stamp)
         }
+        // 云端键值有变化时（换机 / 重装后第一次拉到数据）刷新状态
+        NotificationCenter.default.addObserver(
+            forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
+            object: kv,
+            queue: .main
+        ) { [weak self] note in
+            guard let self else { return }
+            let reason = (note.userInfo?[NSUbiquitousKeyValueStore.changeReasonKey] as? Int)
+                ?? NSUbiquitousKeyValueStore.serverChange
+            if reason == NSUbiquitousKeyValueStore.initialSyncChange {
+                self.lastMessage = "iCloud 键值首次同步完成，云端已有备份"
+            } else if reason == NSUbiquitousKeyValueStore.quotaViolationChange {
+                self.lastMessage = "iCloud 键值超出 1MB 配额，请改用「存到 iCloud 云盘」"
+            } else {
+                self.lastMessage = "iCloud 键值已更新"
+            }
+        }
+        kv.synchronize()
     }
 
     // MARK: - 签名能力（解析描述文件里的 Entitlements）
@@ -266,10 +302,11 @@ final class CloudBackupManager: ObservableObject {
                                 channel: "本机快照", completion: completion)
                     return
                 }
-                self.kv.set(data, forKey: Keys.snapshot)
-                self.kv.set(Date().timeIntervalSince1970, forKey: Keys.time)
+                self.kv.set(data, forKey: self.snapshotKey)
+                self.kv.set(Date().timeIntervalSince1970, forKey: self.timeKey)
+                self.kv.set(self.deviceTag, forKey: self.probeKey)
                 _ = self.kv.synchronize()
-                let stored = self.kv.data(forKey: Keys.snapshot)
+                let stored = self.kv.data(forKey: self.snapshotKey)
                 if stored?.count == data.count {
                     self.finish(reason: reason, ok: true,
                                 message: "\(reason)备份完成 · \(count) 条，已写入 iCloud 键值",
@@ -375,7 +412,7 @@ final class CloudBackupManager: ObservableObject {
         }
         // ② iCloud 键值（通配符未展开时不读，读了也只是本机数据）
         if kvsUsable {
-            if let data = kv.data(forKey: Keys.snapshot), !data.isEmpty {
+            if let data = kv.data(forKey: snapshotKey), !data.isEmpty {
                 return (data, "iCloud 键值")
             }
             for key in Keys.legacy {
@@ -440,7 +477,7 @@ final class CloudBackupManager: ObservableObject {
             }
 
             _ = self.kv.synchronize()
-            if let data = self.kv.data(forKey: Keys.snapshot) {
+            if let data = self.kv.data(forKey: self.snapshotKey) {
                 lines.append("键值数据：\(data.count / 1024) KB")
             } else {
                 lines.append("键值数据：没有")
@@ -448,9 +485,10 @@ final class CloudBackupManager: ObservableObject {
 
             // 键值实测：写一个探针再读回
             let probe = "\(Date().timeIntervalSince1970)"
-            self.kv.set(probe, forKey: Keys.probe)
+            self.kv.set(self.deviceTag, forKey: self.probeKey)
             let synced = self.kv.synchronize()
-            let readBack = self.kv.string(forKey: Keys.probe)
+            let readBack = self.kv.string(forKey: self.probeKey)
+            lines.append("设备标记：\(readBack ?? "读不到")")
             lines.append("键值实测：写入\(readBack == probe ? "并读回成功" : "读回失败") · synchronize \(synced ? "true" : "false")")
 
             let snapshotSize = (try? Data(contentsOf: Self.snapshotURL))?.count ?? 0
