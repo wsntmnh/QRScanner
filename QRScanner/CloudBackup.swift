@@ -2,9 +2,13 @@
 //  CloudBackup.swift
 //  QRScanner
 //
-//  备份：iCloud 键值存储 + 本机快照双保险（与工资软件同一套做法）。
-//  签名带 com.apple.developer.ubiquity-kvstore-identifier 时才真正同步到 iCloud；
-//  没有该能力时仍然把完整快照写到 App 沙盒的 Documents，备份与恢复照样能用。
+//  备份三通道，按能力自动选：
+//  ① iCloud 云盘容器（iCloud Documents）—— 跨设备真同步，不受 1MB 限制，最优先
+//  ② iCloud 键值存储（NSUbiquitousKeyValueStore）—— 上限 1MB，兜底
+//  ③ 本机快照（Documents）—— 任何签名都可用
+//
+//  判断能力不再靠"描述文件里有没有这行字"，而是解析 embedded.mobileprovision 的
+//  Entitlements，并在运行时真写一次读回来核对，避免"写着成功其实没写进去"。
 //
 
 import Foundation
@@ -19,17 +23,21 @@ final class CloudBackupManager: ObservableObject {
         static let legacy = ["qrscanner.snapshot.v2", "qrscanner.snapshot.v1"]
         static let auto = "qrscanner.backup.auto.v1"
         static let localTime = "qrscanner.backup.lastTime.v1"
+        static let probe = "qrscanner.probe.v1"
     }
 
     private let kv = NSUbiquitousKeyValueStore.default
     private let defaults = UserDefaults.standard
     private var pending: DispatchWorkItem?
+    private let ioQueue = DispatchQueue(label: "com.shidongliang.qrscanner.backup", qos: .utility)
 
     @Published var autoEnabled: Bool {
         didSet { defaults.set(autoEnabled, forKey: Keys.auto) }
     }
     @Published var lastBackup: Date?
     @Published var lastMessage: String = ""
+    /// 最近一次备份实际落到了哪个通道
+    @Published private(set) var lastChannel: String = ""
 
     private init() {
         autoEnabled = (defaults.object(forKey: Keys.auto) as? Bool) ?? true
@@ -38,18 +46,56 @@ final class CloudBackupManager: ObservableObject {
         }
     }
 
-    /// 签名里是否带 iCloud 键值存储能力。
-    /// 注意：不能用 ubiquityIdentityToken 判断——它要求 iCloud Drive 容器，
-    /// 只开了 KVS 的包会一直是 nil，会把"能用"误判成"没权限"。
-    private var hasKVSEntitlement: Bool {
+    // MARK: - 签名能力（解析描述文件里的 Entitlements）
+
+    /// embedded.mobileprovision 是 CMS 包，里面裹着一段 XML plist，取出 Entitlements 字典
+    private var profileEntitlements: [String: Any]? {
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
-              let data = try? Data(contentsOf: url) else { return false }
-        let text = String(decoding: data, as: UTF8.self)
-        return text.contains("ubiquity-kvstore-identifier")
+              let data = try? Data(contentsOf: url),
+              let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.count) else {
+            return nil
+        }
+        let plistData = data[start.lowerBound..<end.upperBound]
+        guard let plist = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil),
+              let root = plist as? [String: Any] else { return nil }
+        return root["Entitlements"] as? [String: Any]
     }
 
-    /// 签名里带 iCloud 键值存储能力时才能跨设备同步
-    var isAvailable: Bool { hasKVSEntitlement }
+    /// 键值存储标识符（如 Z5B9F6PC5C.*）
+    var kvsIdentifier: String? {
+        profileEntitlements?["com.apple.developer.ubiquity-kvstore-identifier"] as? String
+    }
+
+    /// iCloud 容器标识符列表
+    var containerIdentifiers: [String] {
+        (profileEntitlements?["com.apple.developer.icloud-container-identifiers"] as? [String]) ?? []
+    }
+
+    /// 旧式 iCloud Documents（Ubiquity）容器
+    var ubiquityContainers: [String] {
+        (profileEntitlements?["com.apple.developer.ubiquity-container-identifiers"] as? [String]) ?? []
+    }
+
+    var hasKVSEntitlement: Bool { kvsIdentifier != nil }
+    var hasAnyICloudEntitlement: Bool {
+        hasKVSEntitlement || !containerIdentifiers.isEmpty || !ubiquityContainers.isEmpty
+    }
+
+    /// 兼容旧调用：签名里有 iCloud 能力即视为可用，真正的可用性由 write 时实测决定
+    var isAvailable: Bool { hasAnyICloudEntitlement }
+
+    /// 给界面显示的能力摘要
+    var capabilityText: String {
+        guard hasAnyICloudEntitlement else {
+            return "当前签名不含 iCloud 权限（描述文件里没有 ubiquity-kvstore-identifier / icloud-container-identifiers），iCloud 直传不可用"
+        }
+        var parts: [String] = []
+        if hasKVSEntitlement { parts.append("键值 \(kvsIdentifier ?? "")") }
+        if let first = containerIdentifiers.first { parts.append("容器 \(first)") }
+        if !ubiquityContainers.isEmpty { parts.append("Documents 容器 \(ubiquityContainers[0])") }
+        return "签名含 iCloud 能力：" + parts.joined(separator: "、")
+    }
 
     var lastBackupText: String? {
         guard let lastBackup else { return nil }
@@ -59,10 +105,39 @@ final class CloudBackupManager: ObservableObject {
         return formatter.string(from: lastBackup)
     }
 
-    /// 本机快照文件（和工资软件一样，永远存一份）
+    // MARK: - 路径
+
+    /// 本机快照文件（永远写一份）
     static var snapshotURL: URL {
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         return dir.appendingPathComponent("QRScanner-本机快照.json")
+    }
+
+    /// iCloud 云盘里的备份文件名
+    private static let cloudFileName = "QRScanner-备份.json"
+
+    /// 取 iCloud 云盘容器下的 Documents 目录（首次访问较慢，必须在后台线程调用）
+    private func ubiquityDocumentsURL() -> URL? {
+        let candidates = containerIdentifiers + ubiquityContainers
+        for id in candidates {
+            if let url = FileManager.default.url(forUbiquityContainerIdentifier: id)?
+                .appendingPathComponent("Documents", isDirectory: true) {
+                if !FileManager.default.fileExists(atPath: url.path) {
+                    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                }
+                return url
+            }
+        }
+        // 没有明确容器标识时，传 nil 拿默认容器（只有真的拿到权限才会返回）
+        if candidates.isEmpty,
+           let url = FileManager.default.url(forUbiquityContainerIdentifier: nil)?
+            .appendingPathComponent("Documents", isDirectory: true) {
+            if !FileManager.default.fileExists(atPath: url.path) {
+                try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            }
+            return url
+        }
+        return nil
     }
 
     // MARK: - 备份
@@ -72,93 +147,138 @@ final class CloudBackupManager: ObservableObject {
         guard autoEnabled else { return }
         pending?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            DispatchQueue.main.async {
-                _ = self.write(reason: "自动")
-            }
+            self?.backup(reason: "自动") { _, _ in }
         }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
 
-    /// 手动 / 自动共用：先写本机快照，再尝试 iCloud
-    @discardableResult
-    func write(reason: String) -> Bool {
-        guard let data = BackupFileManager.shared.makeBackupData() else {
-            lastMessage = "备份编码失败，请重试"
-            return false
+    /// 手动 / 自动共用：本机快照 → iCloud 云盘 → iCloud 键值，逐级降级
+    func backup(reason: String, completion: @escaping (Bool, String) -> Void) {
+        ioQueue.async { [weak self] in
+            guard let self else { return }
+            guard let data = BackupFileManager.shared.makeBackupData() else {
+                self.finish(reason: reason, ok: false, message: "备份数据编码失败，请重试", channel: "", completion: completion)
+                return
+            }
+
+            // ① 本机快照，一定写
+            try? data.write(to: Self.snapshotURL, options: .atomic)
+
+            let count = HistoryManager.shared.records.count
+
+            // ② iCloud 云盘容器：真跨设备，且没有 1MB 限制
+            if self.hasAnyICloudEntitlement, let dir = self.ubiquityDocumentsURL() {
+                let target = dir.appendingPathComponent(Self.cloudFileName)
+                do {
+                    try data.write(to: target, options: .atomic)
+                    let attrs = try? FileManager.default.attributesOfItem(atPath: target.path)
+                    let size = (attrs?[.size] as? NSNumber)?.intValue
+                    if size == data.count {
+                        self.finish(reason: reason, ok: true,
+                                    message: "\(reason)备份完成 · \(count) 条，已存到 iCloud 云盘（\(Self.cloudFileName)）",
+                                    channel: "iCloud 云盘", completion: completion)
+                        return
+                    }
+                } catch {
+                    // 落到下一级
+                }
+            }
+
+            // ③ iCloud 键值存储：上限 1MB
+            if self.hasKVSEntitlement {
+                guard data.count < 900_000 else {
+                    self.finish(reason: reason, ok: false,
+                                message: "\(reason)备份存了本机快照；记录较多（\(count) 条，\(data.count / 1024) KB）超过 iCloud 键值 1MB 上限，请用「存到 iCloud Drive」",
+                                channel: "本机快照", completion: completion)
+                    return
+                }
+                self.kv.set(data, forKey: Keys.snapshot)
+                self.kv.set(Date().timeIntervalSince1970, forKey: Keys.time)
+                _ = self.kv.synchronize()
+                let stored = self.kv.data(forKey: Keys.snapshot)
+                if stored?.count == data.count {
+                    self.finish(reason: reason, ok: true,
+                                message: "\(reason)备份完成 · \(count) 条，已写入 iCloud 键值",
+                                channel: "iCloud 键值", completion: completion)
+                    return
+                }
+                self.finish(reason: reason, ok: false,
+                            message: "\(reason)备份存了本机快照，但 iCloud 键值没有接受写入（可能容器标识与签名不匹配，或 iCloud 未登录）",
+                            channel: "本机快照", completion: completion)
+                return
+            }
+
+            self.finish(reason: reason, ok: false,
+                        message: "\(reason)备份存了本机快照。\(self.capabilityText)；跨设备请用「存到 iCloud Drive」",
+                        channel: "本机快照", completion: completion)
         }
-
-        // 本机快照永远写一份
-        try? data.write(to: Self.snapshotURL, options: .atomic)
-        lastBackup = Date()
-        defaults.set(Date().timeIntervalSince1970, forKey: Keys.localTime)
-
-        let count = HistoryManager.shared.records.count
-        guard isAvailable else {
-            lastMessage = "当前签名未含 iCloud 权限，已保存本机快照（\(count) 条）"
-            return true
-        }
-
-        guard data.count < 900_000 else {
-            lastMessage = "记录较多（\(count) 条），超过 iCloud 键值 1MB 上限，已存本机快照，建议用「导出备份文件」"
-            return true
-        }
-
-        kv.set(data, forKey: Keys.snapshot)
-        kv.set(Date().timeIntervalSince1970, forKey: Keys.time)
-        _ = kv.synchronize()
-
-        // 读回校验：synchronize() 返回 true 并不代表真的写进去了
-        // （没权限、超出配额、桌面端 iCloud 未登录都可能返回 true 而实际为空），
-        // 之前"手动备份没反应"就是这里把失败当成功了。
-        let stored = kv.data(forKey: Keys.snapshot)
-        let verified = stored.map { $0.count == data.count } ?? false
-        if verified {
-            lastMessage = "\(reason)备份完成 · \(count) 条记录"
-            return true
-        }
-        lastMessage = "\(reason)备份已存本机快照，但 iCloud 没有接受写入（\(count) 条）。可改用「存到 iCloud Drive」跨设备备份。"
-        return false
     }
 
-    /// 为什么 iCloud 直传不可用（给界面显示具体原因，避免只说"没权限"）
-    var unavailableReason: String {
-        if isAvailable { return "" }
-        return "当前签名不含 iCloud 键值存储权限（自签证书一般都没有），iCloud 直传不可用"
+    private func finish(
+        reason: String,
+        ok: Bool,
+        message: String,
+        channel: String,
+        completion: @escaping (Bool, String) -> Void
+    ) {
+        let stamp = Date()
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.lastMessage = message
+            self.lastChannel = channel
+            if channel != "本机快照" || ok {
+                self.lastBackup = stamp
+                self.defaults.set(stamp.timeIntervalSince1970, forKey: Keys.localTime)
+            }
+            completion(ok, message)
+        }
+    }
+
+    // MARK: - 恢复
+
+    /// iCloud 云盘 → 键值 → 本机快照，取到就用。记录去重合并，品牌只补缺，设置覆盖。
+    func restore(completion: @escaping ((source: String, added: Int, duplicates: Int, total: Int, brands: Int, settings: Int)?) -> Void) {
+        ioQueue.async { [weak self] in
+            guard let self, let (data, source) = self.payloadData() else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            guard let snapshot = BackupFileManager.shared.decodeSnapshot(data) else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            let outcome = HistoryManager.shared.importRecords(snapshot.records)
+            let extras = BackupFileManager.shared.applyExtras(brands: snapshot.brands, settings: snapshot.settings)
+            DispatchQueue.main.async {
+                completion((source, outcome.added, outcome.duplicates, snapshot.records.count, extras.brands, extras.settings))
+            }
+        }
+    }
+
+    private func payloadData() -> (Data, String)? {
+        // ① iCloud 云盘
+        if hasAnyICloudEntitlement, let dir = ubiquityDocumentsURL() {
+            let file = dir.appendingPathComponent(Self.cloudFileName)
+            if let data = try? Data(contentsOf: file), !data.isEmpty {
+                return (data, "iCloud 云盘")
+            }
+        }
+        // ② iCloud 键值
+        if hasKVSEntitlement {
+            _ = kv.synchronize()
+            if let data = kv.data(forKey: Keys.snapshot) { return (data, "iCloud 键值") }
+            for key in Keys.legacy {
+                if let data = kv.data(forKey: key) { return (data, "iCloud 键值(旧版)") }
+            }
+        }
+        // ③ 本机快照
+        if let data = try? Data(contentsOf: Self.snapshotURL) { return (data, "本机快照") }
+        return nil
     }
 
     /// 手动备份到「文件」/ iCloud Drive：走系统保存面板，不需要任何 iCloud 权限
     func makeExportFile() -> URL? {
         BackupFileManager.shared.makeBackupFile()
-    }
-
-    // MARK: - 恢复
-
-    /// iCloud 优先，退回本机快照。记录去重合并，品牌只补缺，设置覆盖。
-    func restore() -> (source: String, added: Int, duplicates: Int, total: Int, brands: Int, settings: Int)? {
-        guard let data = payloadData() else { return nil }
-        guard let snapshot = BackupFileManager.shared.decodeSnapshot(data) else { return nil }
-
-        let outcome = HistoryManager.shared.importRecords(snapshot.records)
-        let extras = BackupFileManager.shared.applyExtras(brands: snapshot.brands, settings: snapshot.settings)
-
-        if isAvailable, kv.data(forKey: Keys.snapshot) != nil {
-            return ("iCloud", outcome.added, outcome.duplicates, snapshot.records.count, extras.brands, extras.settings)
-        }
-        return ("本机快照", outcome.added, outcome.duplicates, snapshot.records.count, extras.brands, extras.settings)
-    }
-
-    // MARK: - 内部
-
-    private func payloadData() -> Data? {
-        kv.synchronize()
-        if isAvailable, let data = kv.data(forKey: Keys.snapshot) {
-            return data
-        }
-        for key in Keys.legacy where kv.data(forKey: key) != nil {
-            if let data = kv.data(forKey: key) { return data }
-        }
-        return try? Data(contentsOf: Self.snapshotURL)
     }
 }
