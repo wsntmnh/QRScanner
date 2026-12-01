@@ -801,6 +801,25 @@ struct DataExportView: View {
                     }
                 }
                 .disabled(restoreInProgress)
+
+                Button {
+                    cloud.diagnostics { text in
+                        importTitle = "iCloud 检测"
+                        importMessage = text
+                        showImportAlert = true
+                    }
+                } label: {
+                    Label("iCloud 检测", systemImage: "stethoscope")
+                }
+
+                if restoreInProgress {
+                    HStack(spacing: 8) {
+                        ProgressView().scaleEffect(0.7)
+                        Text(cloud.lastMessage.isEmpty ? "正在读取 iCloud 备份…" : cloud.lastMessage)
+                            .font(.system(size: 12))
+                            .foregroundColor(.secondary)
+                    }
+                }
             }
 
             Section(header: Text("备份文件"),
