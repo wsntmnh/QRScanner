@@ -69,11 +69,11 @@ final class CloudBackupManager: ObservableObject {
             queue: .main
         ) { [weak self] note in
             guard let self else { return }
-            let reason = (note.userInfo?[NSUbiquitousKeyValueStore.changeReasonKey] as? Int)
-                ?? NSUbiquitousKeyValueStore.serverChange
-            if reason == NSUbiquitousKeyValueStore.initialSyncChange {
+            let reason = (note.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int)
+                ?? NSUbiquitousKeyValueStoreServerChange
+            if reason == NSUbiquitousKeyValueStoreInitialSyncChange {
                 self.lastMessage = "iCloud 键值首次同步完成，云端已有备份"
-            } else if reason == NSUbiquitousKeyValueStore.quotaViolationChange {
+            } else if reason == NSUbiquitousKeyValueStoreQuotaViolationChange {
                 self.lastMessage = "iCloud 键值超出 1MB 配额，请改用「存到 iCloud 云盘」"
             } else {
                 self.lastMessage = "iCloud 键值已更新"
