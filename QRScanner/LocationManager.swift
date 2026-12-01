@@ -8,6 +8,7 @@
 
 import Foundation
 import CoreLocation
+import UIKit
 import Combine
 
 class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
@@ -26,6 +27,34 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        // 只给照片水印写地址用，不需要米级追踪：
+        // 原来 distanceFilter 是默认值（不筛选），静止时 GPS 也一直工作，非常耗电
+        manager.distanceFilter = 500
+        manager.activityType = .other
+        manager.pausesLocationUpdatesAutomatically = true
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appDidEnterBackground),
+            name: UIApplication.didEnterBackgroundNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appWillEnterForeground),
+            name: UIApplication.willEnterForegroundNotification,
+            object: nil
+        )
+    }
+
+    private var wantsUpdates = false
+
+    @objc private func appDidEnterBackground() {
+        manager.stopUpdatingLocation()
+    }
+
+    @objc private func appWillEnterForeground() {
+        guard wantsUpdates else { return }
+        manager.startUpdatingLocation()
     }
 
     /// 开始定位（已授权则直接更新，未授权则弹出系统授权请求）
@@ -34,11 +63,13 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             manager.requestWhenInUseAuthorization()
         } else if manager.authorizationStatus == .authorizedWhenInUse
                     || manager.authorizationStatus == .authorizedAlways {
+            wantsUpdates = true
             manager.startUpdatingLocation()
         }
     }
 
     func stopUpdating() {
+        wantsUpdates = false
         manager.stopUpdatingLocation()
     }
 
@@ -47,6 +78,7 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
         if status == .authorizedWhenInUse || status == .authorizedAlways {
+            wantsUpdates = true
             manager.startUpdatingLocation()
         }
     }
