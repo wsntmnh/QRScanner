@@ -1736,7 +1736,9 @@ struct ScanLineOverlay: View {
     var screenWidth: CGFloat
 
     var body: some View {
-        TimelineView(.animation) { context in
+        // 原来用 .animation（跟屏幕刷新率走，60/120fps 全量重绘）。
+        // 扫描线只是缓慢往返，30fps 完全看不出来，重绘次数直接砍半以上
+        TimelineView(.periodic(from: .now, by: 1.0 / 30)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             // 0..1 往返，2 秒一轮；由时间驱动，避免 withAnimation 在部分系统上不启动
             let phase = (sin(t * Double.pi) + 1) / 2
