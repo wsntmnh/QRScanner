@@ -1233,23 +1233,6 @@ struct PhotoPreviewView: View {
     }
 }
 
-// MARK: - 设置页外观（跟随系统 / 浅色 / 深色）
-enum SettingsAppearance: String, CaseIterable, Identifiable {
-    case system = "跟随系统"
-    case light = "浅色"
-    case dark = "深色"
-
-    var id: String { rawValue }
-
-    var colorScheme: ColorScheme? {
-        switch self {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
-        }
-    }
-}
-
 // MARK: - 液态玻璃外观组件（设置页专用）
 /// 明暗两套配色：浅色下用深墨字 + 白色高光边，深色下用白字 + 白色透光边
 enum GlassTone {
@@ -1578,12 +1561,6 @@ struct SettingsView: View {
     @State private var showHistory = false
     @ObservedObject private var historyManager = HistoryManager.shared
     @Environment(\.colorScheme) private var scheme
-    /// 背景外观：跟随系统 / 浅色 / 深色
-    @AppStorage("settings_appearance") private var appearanceRaw: String = SettingsAppearance.system.rawValue
-
-    private var appearance: SettingsAppearance {
-        SettingsAppearance(rawValue: appearanceRaw) ?? .system
-    }
 
     private var dark: Bool { scheme == .dark }
 
@@ -1594,7 +1571,6 @@ struct SettingsView: View {
                 ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 22) {
                         headerCard
-                        appearanceSection
                         ruleSection
                         scannerLookSection
                         cameraSection
@@ -1619,8 +1595,6 @@ struct SettingsView: View {
                 HistoryView()
             }
         }
-        .onAppear { AppearanceController.apply(appearance) }
-        .onChange(of: appearanceRaw) { _, _ in AppearanceController.apply(appearance) }
         // 设置改动也纳入自动备份（此前只有扫码记录变化才触发）
         .onChange(of: settingsBackupSignature) { _, _ in
             CloudBackupManager.shared.autoBackup()
@@ -1668,33 +1642,6 @@ struct SettingsView: View {
                 Spacer(minLength: 0)
             }
             .padding(.vertical, 14)
-        }
-    }
-
-    // MARK: 外观
-    private var appearanceSection: some View {
-        GlassSection(
-            title: "外观",
-            footer: "跟随系统时，设置页随 iPhone 的浅色 / 深色模式自动切换；手动选择后固定使用该外观。"
-        ) {
-            HStack(spacing: 12) {
-                GlassIconBadge(
-                    systemName: "circle.lefthalf.filled",
-                    tint: Color(red: 0.38, green: 0.50, blue: 0.86)
-                )
-                Text("背景模式")
-                    .font(.system(size: 15.5, weight: .semibold))
-                    .foregroundStyle(GlassTone.title(dark))
-                Spacer(minLength: 8)
-                Picker("", selection: $appearanceRaw) {
-                    ForEach(SettingsAppearance.allCases) { item in
-                        Text(item.rawValue).tag(item.rawValue)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 196)
-            }
-            .padding(.vertical, 10)
         }
     }
 
