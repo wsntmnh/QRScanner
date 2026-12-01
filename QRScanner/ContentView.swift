@@ -856,11 +856,11 @@ struct ContentView: View {
             captureForThumbOnly = true
             withAnimation { showDirectionPicker = true }
             scannerController?.capturePhoto(playSound: false, watermarkContent: result)
+            // 只收起成功提示；方向没选完之前不要放开识别，否则弹层后面还能再扫一单、把待确认记录顶掉
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 withAnimation {
                     showSuccess = false
                 }
-                resetScanFlag = true
             }
         }
     }
