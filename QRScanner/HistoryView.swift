@@ -334,6 +334,8 @@ struct DataExportView: View {
     }
     @State private var backupSheet: BackupSheet?
     @State private var cloudStatus: String?
+    @State private var backupInProgress = false
+    @State private var restoreInProgress = false
     @ObservedObject private var cloud = CloudBackupManager.shared
 
     private let brandMapKey = "vin_brand_map"
@@ -745,28 +747,40 @@ struct DataExportView: View {
                 Toggle("自动备份", isOn: $cloud.autoEnabled)
 
                 Button {
-                    importTitle = "备份中…"
-                    importMessage = "正在写入本机快照与 iCloud，请稍候"
-                    showImportAlert = true
+                    guard !backupInProgress else { return }
+                    backupInProgress = true
                     cloud.backup(reason: "手动") { ok, message in
+                        backupInProgress = false
                         cloudStatus = cloud.lastBackupText
                         importTitle = ok ? "备份完成" : "备份结果"
                         importMessage = message
+                        showImportAlert = true
                     }
                 } label: {
                     HStack {
                         Label("立即备份", systemImage: "icloud.and.arrow.up")
                         Spacer()
-                        if let text = cloudStatus {
+                        if backupInProgress {
+                            HStack(spacing: 6) {
+                                ProgressView().scaleEffect(0.75)
+                                Text("备份中…")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                            }
+                        } else if let text = cloudStatus {
                             Text("上次 \(text)")
                                 .font(.system(size: 12))
                                 .foregroundColor(.secondary)
                         }
                     }
                 }
+                .disabled(backupInProgress)
 
                 Button {
+                    guard !restoreInProgress else { return }
+                    restoreInProgress = true
                     cloud.restore { outcome in
+                        restoreInProgress = false
                         if let outcome {
                             loadBrands()
                             cloudStatus = cloud.lastBackupText
@@ -778,8 +792,15 @@ struct DataExportView: View {
                         showImportAlert = true
                     }
                 } label: {
-                    Label("恢复备份", systemImage: "icloud.and.arrow.down")
+                    HStack {
+                        Label("恢复备份", systemImage: "icloud.and.arrow.down")
+                        Spacer()
+                        if restoreInProgress {
+                            ProgressView().scaleEffect(0.75)
+                        }
+                    }
                 }
+                .disabled(restoreInProgress)
             }
 
             Section(header: Text("备份文件"),
