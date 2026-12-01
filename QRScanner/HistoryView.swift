@@ -319,6 +319,7 @@ struct DataExportView: View {
     @State private var searchText = ""
     @State private var showCopied = false
     @State private var importMessage = ""
+    @State private var importTitle = "导入结果"
     @State private var showImportAlert = false
     /// 备份相关弹层统一走一个 sheet，避免同层多个 .sheet 互相顶掉（之前"导入没反应"就是这个）
     private enum BackupSheet: Identifiable {
@@ -524,7 +525,7 @@ struct DataExportView: View {
     private var cloudFooter: String {
         var text = cloud.isAvailable
             ? "已连接 iCloud：开启自动备份后，记录变动 1.5 秒后自动上传，换机登录同一 Apple ID 即可恢复。"
-            : "当前签名未含 iCloud 权限：备份仍写入本机快照，恢复也从本机取，换设备取不回来。需要给这个 App ID 开通 iCloud 的 Key-value storage 并重新签名才会跨设备同步。"
+            : "\(cloud.unavailableReason)。「立即备份」仍会写本机快照；想跨设备请点「存到 iCloud Drive」，在保存面板里选「iCloud 云盘」目录，换机后用「导入备份文件」恢复。"
         if let date = cloud.lastBackupText {
             text += "\n上次备份：\(date)"
         }
@@ -740,7 +741,8 @@ struct DataExportView: View {
                 Button {
                     let ok = cloud.write(reason: "手动")
                     cloudStatus = cloud.lastBackupText
-                    importMessage = ok ? cloud.lastMessage : "备份失败：\(cloud.lastMessage)"
+                    importTitle = ok ? "备份完成" : "备份结果"
+                    importMessage = ok ? cloud.lastMessage : "备份未同步到 iCloud：\(cloud.lastMessage)"
                     showImportAlert = true
                 } label: {
                     HStack {
@@ -754,6 +756,20 @@ struct DataExportView: View {
                     }
                 }
 
+                // 自签版本没有 iCloud 键值权限时，这是唯一能真正跨设备的备份方式：
+                // 系统保存面板里直接选「iCloud 云盘」，不需要任何 entitlement
+                Button {
+                    if let url = cloud.makeExportFile() {
+                        backupSheet = .share(url)
+                    } else {
+                        importTitle = "备份失败"
+                        importMessage = "备份文件生成失败，请稍后重试"
+                        showImportAlert = true
+                    }
+                } label: {
+                    Label("存到 iCloud Drive", systemImage: "folder.badge.plus")
+                }
+
                 Button {
                     if let outcome = cloud.restore() {
                         loadBrands()
@@ -762,6 +778,7 @@ struct DataExportView: View {
                     } else {
                         importMessage = "还没有可恢复的备份，请先点「立即备份」或用「导入备份文件」"
                     }
+                    importTitle = "恢复结果"
                     showImportAlert = true
                 } label: {
                     Label("恢复备份", systemImage: "icloud.and.arrow.down")
@@ -774,6 +791,7 @@ struct DataExportView: View {
                     if let url = backup.makeBackupFile() {
                         backupSheet = .share(url)
                     } else {
+                        importTitle = "备份失败"
                         importMessage = "备份文件生成失败，请稍后重试"
                         showImportAlert = true
                     }
@@ -795,7 +813,7 @@ struct DataExportView: View {
             loadBrands()
             cloudStatus = cloud.lastBackupText
         }
-        .alert("导入结果", isPresented: $showImportAlert) {
+        .alert(importTitle, isPresented: $showImportAlert) {
             Button("好", role: .cancel) {}
         } message: {
             Text(importMessage)
