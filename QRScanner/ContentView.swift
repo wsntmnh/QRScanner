@@ -1393,14 +1393,6 @@ struct SettingsView: View {
                 HistoryView()
             }
         }
-        // 设置改动也纳入自动备份（此前只有扫码记录变化才触发）
-        .onChange(of: settingsBackupSignature) { _, _ in
-            CloudBackupManager.shared.autoBackup()
-        }
-    }
-
-    private var settingsBackupSignature: [String: String] {
-        settings.exportForBackup()
     }
 
     /// 标题 + 灰色小字说明，和数据页的行文习惯一致
