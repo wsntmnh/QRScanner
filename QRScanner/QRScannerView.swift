@@ -339,7 +339,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
                     applied = true
                 }
             } catch {
-                print("切换镜头失败: \(error.localizedDescription)")
+                dlog("切换镜头失败: \(error.localizedDescription)")
             }
 
             // 新镜头加不进去时回滚到原设备，避免出现黑屏
@@ -431,7 +431,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             }
             device.unlockForConfiguration()
         } catch {
-            print("设置对焦模式失败: \(error.localizedDescription)")
+            dlog("设置对焦模式失败: \(error.localizedDescription)")
         }
     }
 
@@ -503,7 +503,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             }
             device.unlockForConfiguration()
         } catch {
-            print("设置变焦失败: \(error.localizedDescription)")
+            dlog("设置变焦失败: \(error.localizedDescription)")
         }
     }
 
@@ -981,7 +981,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         // 修复：拍照失败时通过回调通知 SwiftUI 恢复界面，避免永久卡在"正在生成预览..."
         if let error = error {
-            print("拍照失败: \(error.localizedDescription)")
+            dlog("拍照失败: \(error.localizedDescription)")
             DispatchQueue.main.async { [weak self] in
                 self?.onPhotoCaptureFailed?("拍照失败: \(error.localizedDescription)")
             }
@@ -1296,7 +1296,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
                 device.exposureMode = .autoExpose
             }
         } catch {
-            print("对焦失败: \(error.localizedDescription)")
+            dlog("对焦失败: \(error.localizedDescription)")
         }
     }
 
