@@ -62,6 +62,28 @@ final class CloudBackupManager: ObservableObject {
         return root["Entitlements"] as? [String: Any]
     }
 
+    /// 描述文件根节点（Name / TeamIdentifier / Entitlements 都在这里）
+    private var profileRoot: [String: Any]? {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url),
+              let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.count) else {
+            return nil
+        }
+        let plistData = data[start.lowerBound..<end.upperBound]
+        guard let plist = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) else {
+            return nil
+        }
+        return plist as? [String: Any]
+    }
+
+    /// 同一个键有时是数组、有时是单个字符串，统一成数组
+    private func stringList(_ value: Any?) -> [String] {
+        if let list = value as? [String] { return list }
+        if let single = value as? String, !single.isEmpty { return [single] }
+        return []
+    }
+
     /// 键值存储标识符（如 Z5B9F6PC5C.*）
     var kvsIdentifier: String? {
         profileEntitlements?["com.apple.developer.ubiquity-kvstore-identifier"] as? String
@@ -69,12 +91,12 @@ final class CloudBackupManager: ObservableObject {
 
     /// iCloud 容器标识符列表
     var containerIdentifiers: [String] {
-        (profileEntitlements?["com.apple.developer.icloud-container-identifiers"] as? [String]) ?? []
+        stringList(profileEntitlements?["com.apple.developer.icloud-container-identifiers"])
     }
 
     /// 旧式 iCloud Documents（Ubiquity）容器
     var ubiquityContainers: [String] {
-        (profileEntitlements?["com.apple.developer.ubiquity-container-identifiers"] as? [String]) ?? []
+        stringList(profileEntitlements?["com.apple.developer.ubiquity-container-identifiers"])
     }
 
     var hasKVSEntitlement: Bool { kvsIdentifier != nil }
@@ -88,6 +110,21 @@ final class CloudBackupManager: ObservableObject {
 
     /// 真正能同步的键值通道
     var kvsUsable: Bool { kvsExpanded }
+
+    /// 描述文件摘要：谁签的、给哪个 App ID、什么时候到期
+    var profileSummary: String {
+        guard let root = profileRoot else { return "读不到 embedded.mobileprovision（可能被签名工具去掉了）" }
+        let name = root["Name"] as? String ?? "-"
+        let team = stringList(root["TeamIdentifier"]).first ?? "-"
+        let appID = profileEntitlements?["application-identifier"] as? String ?? "-"
+        var expiry = "-"
+        if let date = root["ExpirationDate"] as? Date {
+            let f = DateFormatter()
+            f.dateFormat = "yyyy-MM-dd"
+            expiry = f.string(from: date)
+        }
+        return "描述文件 \(name) · 团队 \(team) · App ID \(appID) · 到期 \(expiry)"
+    }
 
     /// 一句话结论，用于检测弹窗
     var syncVerdict: String {
@@ -380,7 +417,11 @@ final class CloudBackupManager: ObservableObject {
         ioQueue.async { [weak self] in
             guard let self else { return }
             var lines: [String] = []
+            lines.append("结论：\(self.syncVerdict)")
             lines.append("Bundle：\(Bundle.main.bundleIdentifier ?? "-")")
+            lines.append(self.profileSummary)
+            let entKeys = (self.profileEntitlements?.keys.sorted() ?? []).filter { $0.contains("icloud") || $0.contains("ubiquity") }
+            lines.append("iCloud 相关权限：\(entKeys.isEmpty ? "描述文件里一条都没有" : entKeys.joined(separator: "、"))")
             lines.append("iCloud 登录：\(FileManager.default.ubiquityIdentityToken == nil ? "否（请到系统设置登录）" : "是")")
             let rawID = self.kvsIdentifier ?? "无"
             let idNote = self.kvsIdentifier == nil ? "" : (self.kvsExpanded ? "（已展开）" : "（通配符未展开 → 不上传）")
@@ -405,10 +446,16 @@ final class CloudBackupManager: ObservableObject {
                 lines.append("键值数据：没有")
             }
 
+            // 键值实测：写一个探针再读回
+            let probe = "\(Date().timeIntervalSince1970)"
+            self.kv.set(probe, forKey: Keys.probe)
+            let synced = self.kv.synchronize()
+            let readBack = self.kv.string(forKey: Keys.probe)
+            lines.append("键值实测：写入\(readBack == probe ? "并读回成功" : "读回失败") · synchronize \(synced ? "true" : "false")")
+
             let snapshotSize = (try? Data(contentsOf: Self.snapshotURL))?.count ?? 0
             lines.append("本机快照：\(snapshotSize > 0 ? "\(snapshotSize / 1024) KB" : "没有")")
             lines.append("当前记录数：\(HistoryManager.shared.records.count)")
-            lines.append("结论：\(self.syncVerdict)")
 
             let text = lines.joined(separator: "\n")
             DispatchQueue.main.async { completion(text) }
