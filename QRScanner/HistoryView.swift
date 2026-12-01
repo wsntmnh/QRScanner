@@ -323,11 +323,11 @@ struct DataExportView: View {
     @State private var showImportAlert = false
     /// 备份相关弹层统一走一个 sheet，避免同层多个 .sheet 互相顶掉（之前"导入没反应"就是这个）
     private enum BackupSheet: Identifiable {
-        case share(URL)
+        case export(URL)
         case picker
         var id: String {
             switch self {
-            case .share(let url): return "share-\(url.lastPathComponent)"
+            case .export(let url): return "export-\(url.lastPathComponent)"
             case .picker: return "picker"
             }
         }
@@ -823,17 +823,17 @@ struct DataExportView: View {
             }
 
             Section(header: Text("备份文件"),
-                    footer: Text("导出的 JSON 含全部扫描记录、品牌前缀与设置。建议存到「文件」App 或发给自己；换机 / 重装后用「导入备份文件」恢复。")) {
+                    footer: Text("选的保存位置就是真 iCloud：在弹出的窗口里点「iCloud 云盘」→ 存储，换机登录同一 Apple ID 后用「导入备份文件」从 iCloud 云盘选回即可。不依赖签名权限。")) {
                 Button {
                     if let url = backup.makeBackupFile() {
-                        backupSheet = .share(url)
+                        backupSheet = .export(url)
                     } else {
                         importTitle = "备份失败"
                         importMessage = "备份文件生成失败，请稍后重试"
                         showImportAlert = true
                     }
                 } label: {
-                    Label("导出备份文件", systemImage: "square.and.arrow.up")
+                    Label("存到 iCloud 云盘 / 文件", systemImage: "icloud.and.arrow.up")
                 }
 
                 Button {
@@ -857,8 +857,8 @@ struct DataExportView: View {
         }
         .sheet(item: $backupSheet) { sheet in
             switch sheet {
-            case .share(let url):
-                ShareSheet(items: [url])
+            case .export(let url):
+                ExportPicker(url: url)
             case .picker:
                 DocumentPicker(contentTypes: [.json]) { url in
                     handleImport(url)
@@ -907,6 +907,19 @@ struct DocumentPicker: UIViewControllerRepresentable {
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {}
     }
+}
+
+// MARK: - 导出选择器（存到「文件」/ iCloud 云盘，不需要 iCloud 容器权限）
+struct ExportPicker: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+        picker.shouldShowFileExtensions = true
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
 }
 
 // MARK: - 系统分享面板（导出备份文件用）
