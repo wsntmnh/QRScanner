@@ -65,7 +65,7 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         geocoder.reverseGeocodeLocation(location) { [weak self] placemarks, error in
             guard let self = self else { return }
             if let error = error {
-                print("逆地理失败: \(error.localizedDescription)")
+                dlog("逆地理失败: \(error.localizedDescription)")
                 return
             }
             guard let placemark = placemarks?.first else { return }
@@ -77,7 +77,7 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        print("定位失败: \(error.localizedDescription)")
+        dlog("定位失败: \(error.localizedDescription)")
     }
 
     // MARK: CLPlacemark 地址格式化
