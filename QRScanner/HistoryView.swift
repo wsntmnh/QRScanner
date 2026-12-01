@@ -523,9 +523,15 @@ struct DataExportView: View {
     // MARK: 品牌前缀管理
 
     private var cloudFooter: String {
-        var text = cloud.isAvailable
-            ? "已连接 iCloud：开启自动备份后，记录变动 1.5 秒后自动上传，换机登录同一 Apple ID 即可恢复。"
-            : "\(cloud.unavailableReason)。「立即备份」仍会写本机快照；想跨设备请点「存到 iCloud Drive」，在保存面板里选「iCloud 云盘」目录，换机后用「导入备份文件」恢复。"
+        var text = cloud.capabilityText
+        if cloud.hasAnyICloudEntitlement {
+            text += "。开启自动备份后，记录变动 1.5 秒后自动上传，换机登录同一 Apple ID 即可恢复。"
+            if let channel = cloud.lastChannel.isEmpty ? nil : cloud.lastChannel {
+                text += "\n最近一次落在：\(channel)"
+            }
+        } else {
+            text += "。「立即备份」只会写本机快照，跨设备请点「存到 iCloud Drive」。"
+        }
         if let date = cloud.lastBackupText {
             text += "\n上次备份：\(date)"
         }
@@ -739,11 +745,14 @@ struct DataExportView: View {
                 Toggle("自动备份", isOn: $cloud.autoEnabled)
 
                 Button {
-                    let ok = cloud.write(reason: "手动")
-                    cloudStatus = cloud.lastBackupText
-                    importTitle = ok ? "备份完成" : "备份结果"
-                    importMessage = ok ? cloud.lastMessage : "备份未同步到 iCloud：\(cloud.lastMessage)"
+                    importTitle = "备份中…"
+                    importMessage = "正在写入本机快照与 iCloud，请稍候"
                     showImportAlert = true
+                    cloud.backup(reason: "手动") { ok, message in
+                        cloudStatus = cloud.lastBackupText
+                        importTitle = ok ? "备份完成" : "备份结果"
+                        importMessage = message
+                    }
                 } label: {
                     HStack {
                         Label("立即备份", systemImage: "icloud.and.arrow.up")
@@ -771,15 +780,17 @@ struct DataExportView: View {
                 }
 
                 Button {
-                    if let outcome = cloud.restore() {
-                        loadBrands()
-                        cloudStatus = cloud.lastBackupText
-                        importMessage = "\(outcome.source)恢复完成：共 \(outcome.total) 条，新增 \(outcome.added) 条、已存在 \(outcome.duplicates) 条；补回 \(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置"
-                    } else {
-                        importMessage = "还没有可恢复的备份，请先点「立即备份」或用「导入备份文件」"
+                    cloud.restore { outcome in
+                        if let outcome {
+                            loadBrands()
+                            cloudStatus = cloud.lastBackupText
+                            importMessage = "\(outcome.source)恢复完成：共 \(outcome.total) 条，新增 \(outcome.added) 条、已存在 \(outcome.duplicates) 条；补回 \(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置"
+                        } else {
+                            importMessage = "还没有可恢复的备份，请先点「立即备份」或用「导入备份文件」"
+                        }
+                        importTitle = "恢复结果"
+                        showImportAlert = true
                     }
-                    importTitle = "恢复结果"
-                    showImportAlert = true
                 } label: {
                     Label("恢复备份", systemImage: "icloud.and.arrow.down")
                 }
