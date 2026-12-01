@@ -530,7 +530,7 @@ struct DataExportView: View {
                 text += "\n最近一次落在：\(channel)"
             }
         } else {
-            text += "。「立即备份」只会写本机快照，跨设备请点「存到 iCloud Drive」。"
+            text += "。「立即备份」只会写本机快照，跨设备请用下面「备份文件」里的导出 / 导入。"
         }
         if let date = cloud.lastBackupText {
             text += "\n上次备份：\(date)"
@@ -763,20 +763,6 @@ struct DataExportView: View {
                                 .foregroundColor(.secondary)
                         }
                     }
-                }
-
-                // 自签版本没有 iCloud 键值权限时，这是唯一能真正跨设备的备份方式：
-                // 系统保存面板里直接选「iCloud 云盘」，不需要任何 entitlement
-                Button {
-                    if let url = cloud.makeExportFile() {
-                        backupSheet = .share(url)
-                    } else {
-                        importTitle = "备份失败"
-                        importMessage = "备份文件生成失败，请稍后重试"
-                        showImportAlert = true
-                    }
-                } label: {
-                    Label("存到 iCloud Drive", systemImage: "folder.badge.plus")
                 }
 
                 Button {
