@@ -1298,7 +1298,7 @@ struct GlassCard<Content: View>: View {
         VStack(spacing: 0) { content }
             .padding(.horizontal, 16)
             .background(
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
                     .fill(Color(uiColor: .secondarySystemGroupedBackground))
             )
     }
@@ -1358,7 +1358,7 @@ struct GlassRow<Trailing: View>: View {
             Spacer(minLength: 6)
             trailing
         }
-        .padding(.vertical, 13)
+        .padding(.vertical, 14)
         .contentShape(Rectangle())
     }
 }
@@ -1432,23 +1432,8 @@ struct GlassSection<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 13))
-                .foregroundStyle(Color(uiColor: .secondaryLabel))
-                .padding(.leading, 32)
-
-            GlassCard { content }
-
-            if let footer, !footer.isEmpty {
-                Text(footer)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color(uiColor: .secondaryLabel))
-                    .lineSpacing(2)
-                    .padding(.horizontal, 32)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
+        // 与系统「设置」一致：不显示分组标题与脚注，只留整块白色分组卡
+        GlassCard { content }
     }
 }
 
