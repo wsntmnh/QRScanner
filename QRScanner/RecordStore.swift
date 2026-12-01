@@ -161,18 +161,6 @@ final class RecordStore {
         }
     }
 
-    func count() -> Int {
-        queue.sync { self.countSync() }
-    }
-
-    private func countSync() -> Int {
-        guard let db else { return 0 }
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM records;", -1, &stmt, nil) == SQLITE_OK else { return 0 }
-        defer { sqlite3_finalize(stmt) }
-        return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
-    }
-
     // MARK: - 品牌前缀
 
     func brandMap() -> [String: String] {
