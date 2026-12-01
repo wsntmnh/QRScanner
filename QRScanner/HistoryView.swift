@@ -324,21 +324,15 @@ struct DataExportView: View {
     /// 备份相关弹层统一走一个 sheet，避免同层多个 .sheet 互相顶掉（之前"导入没反应"就是这个）
     private enum BackupSheet: Identifiable {
         case export(URL)
-        case diag(String)
         case picker
         var id: String {
             switch self {
             case .export(let url): return "export-\(url.lastPathComponent)"
-            case .diag: return "diag"
             case .picker: return "picker"
             }
         }
     }
     @State private var backupSheet: BackupSheet?
-    @State private var cloudStatus: String?
-    @State private var backupInProgress = false
-    @State private var restoreInProgress = false
-    @ObservedObject private var cloud = CloudBackupManager.shared
 
     private let brandMapKey = "vin_brand_map"
 
@@ -525,22 +519,6 @@ struct DataExportView: View {
     }
 
     // MARK: 品牌前缀管理
-
-    private var cloudFooter: String {
-        var text = cloud.capabilityText
-        if cloud.hasAnyICloudEntitlement {
-            text += "。开启自动备份后，记录变动 1.5 秒后自动上传，换机登录同一 Apple ID 即可恢复。"
-            if let channel = cloud.lastChannel.isEmpty ? nil : cloud.lastChannel {
-                text += "\n最近一次落在：\(channel)"
-            }
-        } else {
-            text += "。「立即备份」只会写本机快照，跨设备请用下面「备份文件」里的导出 / 导入。"
-        }
-        if let date = cloud.lastBackupText {
-            text += "\n上次备份：\(date)"
-        }
-        return text
-    }
 
     private func loadBrands() {
         let stored = RecordStore.shared.brandMap()
@@ -744,86 +722,8 @@ struct DataExportView: View {
                 .disabled(exportText.isEmpty)
             }
 
-            Section(header: Text("备份（iCloud + 本机快照）"),
-                    footer: Text(cloudFooter)) {
-                Toggle("自动备份", isOn: $cloud.autoEnabled)
-
-                Button {
-                    guard !backupInProgress else { return }
-                    backupInProgress = true
-                    cloud.backup(reason: "手动") { ok, message in
-                        backupInProgress = false
-                        cloudStatus = cloud.lastBackupText
-                        importTitle = ok ? "备份完成" : "备份结果"
-                        importMessage = message
-                        showImportAlert = true
-                    }
-                } label: {
-                    HStack {
-                        Label("立即备份", systemImage: "icloud.and.arrow.up")
-                        Spacer()
-                        if backupInProgress {
-                            HStack(spacing: 6) {
-                                ProgressView().scaleEffect(0.75)
-                                Text("备份中…")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                            }
-                        } else if let text = cloudStatus {
-                            Text("上次 \(text)")
-                                .font(.system(size: 12))
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                }
-                .disabled(backupInProgress)
-
-                Button {
-                    guard !restoreInProgress else { return }
-                    restoreInProgress = true
-                    cloud.restore { outcome in
-                        restoreInProgress = false
-                        if let outcome {
-                            loadBrands()
-                            cloudStatus = cloud.lastBackupText
-                            importMessage = "\(outcome.source)恢复完成：共 \(outcome.total) 条，新增 \(outcome.added) 条、已存在 \(outcome.duplicates) 条；补回 \(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置"
-                        } else {
-                            importMessage = "还没有可恢复的备份，请先点「立即备份」或用「导入备份文件」"
-                        }
-                        importTitle = "恢复结果"
-                        showImportAlert = true
-                    }
-                } label: {
-                    HStack {
-                        Label("恢复备份", systemImage: "icloud.and.arrow.down")
-                        Spacer()
-                        if restoreInProgress {
-                            ProgressView().scaleEffect(0.75)
-                        }
-                    }
-                }
-                .disabled(restoreInProgress)
-
-                Button {
-                    cloud.diagnostics { text in
-                        backupSheet = .diag(text)
-                    }
-                } label: {
-                    Label("iCloud 检测", systemImage: "stethoscope")
-                }
-
-                if restoreInProgress {
-                    HStack(spacing: 8) {
-                        ProgressView().scaleEffect(0.7)
-                        Text(cloud.lastMessage.isEmpty ? "正在读取 iCloud 备份…" : cloud.lastMessage)
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                    }
-                }
-            }
-
             Section(header: Text("备份文件"),
-                    footer: Text("选的保存位置就是真 iCloud：在弹出的窗口里点「iCloud 云盘」→ 存储，换机登录同一 Apple ID 后用「导入备份文件」从 iCloud 云盘选回即可。不依赖签名权限。")) {
+                    footer: Text("导出的 JSON 含全部扫描记录、品牌前缀与设置。存到「文件」App 或发给自己；换机 / 重装后用「导入备份文件」恢复。")) {
                 Button {
                     if let url = backup.makeBackupFile() {
                         backupSheet = .export(url)
@@ -833,7 +733,7 @@ struct DataExportView: View {
                         showImportAlert = true
                     }
                 } label: {
-                    Label("存到 iCloud 云盘 / 文件", systemImage: "icloud.and.arrow.up")
+                    Label("导出备份文件", systemImage: "square.and.arrow.up")
                 }
 
                 Button {
@@ -848,7 +748,6 @@ struct DataExportView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             loadBrands()
-            cloudStatus = cloud.lastBackupText
         }
         .alert(importTitle, isPresented: $showImportAlert) {
             Button("好", role: .cancel) {}
@@ -859,8 +758,6 @@ struct DataExportView: View {
             switch sheet {
             case .export(let url):
                 ExportPicker(url: url)
-            case .diag(let text):
-                DiagView(text: text)
             case .picker:
                 DocumentPicker(contentTypes: [.json]) { url in
                     handleImport(url)
@@ -908,34 +805,6 @@ struct DocumentPicker: UIViewControllerRepresentable {
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {}
-    }
-}
-
-// MARK: - iCloud 检测详情（可滚动、可复制）
-struct DiagView: View {
-    let text: String
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                Text(text)
-                    .font(.system(size: 13, design: .monospaced))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .textSelection(.enabled)
-            }
-            .navigationTitle("iCloud 检测")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("复制") { UIPasteboard.general.string = text }
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("完成") { dismiss() }
-                }
-            }
-        }
     }
 }
 
