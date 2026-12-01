@@ -1298,7 +1298,7 @@ struct GlassCard<Content: View>: View {
         VStack(spacing: 0) { content }
             .padding(.horizontal, 16)
             .background(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
                     .fill(Color(uiColor: .secondarySystemGroupedBackground))
             )
     }
@@ -1315,7 +1315,7 @@ struct GlassIconBadge: View {
             .foregroundStyle(.white)
             .frame(width: 30, height: 30)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(tint)
             )
     }
@@ -1358,7 +1358,7 @@ struct GlassRow<Trailing: View>: View {
             Spacer(minLength: 6)
             trailing
         }
-        .padding(.vertical, 14)
+        .padding(.vertical, 7)
         .contentShape(Rectangle())
     }
 }
@@ -1396,7 +1396,7 @@ struct GlassToggleRow: View {
                 .labelsHidden()
                 .tint(Color(uiColor: .systemGreen))
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, 6)
         .contentShape(Rectangle())
     }
 }
@@ -1467,7 +1467,7 @@ struct SettingsView: View {
             ZStack {
                 GlassBackdrop()
                 ScrollView(showsIndicators: false) {
-                    LazyVStack(spacing: 26) {
+                    LazyVStack(spacing: 20) {
                         headerCard
                         appearanceSection
                         ruleSection
