@@ -7,6 +7,15 @@
 
 import SwiftUI
 
+/// 仅在 Debug 构建里输出，Release 包不带任何日志开销
+@inline(__always)
+func dlog(_ message: @autoclosure () -> String) {
+    #if DEBUG
+    print(message())
+    #endif
+}
+
+
 @main
 struct QRScannerApp: App {
     var body: some Scene {
