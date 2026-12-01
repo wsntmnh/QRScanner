@@ -189,7 +189,7 @@ final class CloudBackupManager: ObservableObject {
             if self.hasKVSEntitlement {
                 guard data.count < 900_000 else {
                     self.finish(reason: reason, ok: false,
-                                message: "\(reason)备份存了本机快照；记录较多（\(count) 条，\(data.count / 1024) KB）超过 iCloud 键值 1MB 上限，请用「存到 iCloud Drive」",
+                                message: "\(reason)备份存了本机快照；记录较多（\(count) 条，\(data.count / 1024) KB）超过 iCloud 键值 1MB 上限，请用「导出备份文件」",
                                 channel: "本机快照", completion: completion)
                     return
                 }
@@ -210,7 +210,7 @@ final class CloudBackupManager: ObservableObject {
             }
 
             self.finish(reason: reason, ok: false,
-                        message: "\(reason)备份存了本机快照。\(self.capabilityText)；跨设备请用「存到 iCloud Drive」",
+                        message: "\(reason)备份存了本机快照。\(self.capabilityText)；跨设备请用「导出备份文件」",
                         channel: "本机快照", completion: completion)
         }
     }
@@ -275,10 +275,5 @@ final class CloudBackupManager: ObservableObject {
         // ③ 本机快照
         if let data = try? Data(contentsOf: Self.snapshotURL) { return (data, "本机快照") }
         return nil
-    }
-
-    /// 手动备份到「文件」/ iCloud Drive：走系统保存面板，不需要任何 iCloud 权限
-    func makeExportFile() -> URL? {
-        BackupFileManager.shared.makeBackupFile()
     }
 }
