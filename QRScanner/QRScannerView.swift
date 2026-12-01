@@ -9,6 +9,7 @@ import UIKit
 import AVFoundation
 import AudioToolbox
 import Vision
+import CoreImage
 
 class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate, AVCapturePhotoCaptureDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
     static let torchStateDidChangeNotification = Notification.Name("QRScannerViewController.torchStateDidChange")
@@ -707,12 +708,11 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         lastVisionDate = now
 
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        // 取景框还没算出来就不识别；裁到框内，框外内容根本不进入识别
+        guard let scanImage = scanRegionCIImage(for: pixelBuffer) else { return }
 
         let request = VNDetectBarcodesRequest()
-        // 只看取景框内：更快，也避免把框外的码误识别
-        request.regionOfInterest = visionRegion(for: pixelBuffer)
-            ?? CGRect(x: 0.04, y: 0.22, width: 0.92, height: 0.56)
-        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up, options: [:])
+        let handler = VNImageRequestHandler(ciImage: scanImage, orientation: .up, options: [:])
         do {
             try handler.perform([request])
         } catch {
@@ -812,20 +812,16 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
     /// 取景帧上跑一次文字识别，正反两种方向都试（钢印常常竖排）
     private func recognizeVIN(in pixelBuffer: CVPixelBuffer) -> (vin: String, score: Int)? {
+        // 只认取景框内的文字：先把画面裁到框内，框外内容不参与识别
+        guard let scanImage = scanRegionCIImage(for: pixelBuffer) else { return nil }
         var best: (vin: String, score: Int)?
         for orientation in [CGImagePropertyOrientation.right, .up, .left] {
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = false
             request.recognitionLanguages = ["en-US"]
-            // 正向帧套用取景框；旋转帧保持原有范围，避免坐标错位漏识字
-            if orientation == .up, let roi = visionRegion(for: pixelBuffer) {
-                request.regionOfInterest = roi
-            } else {
-                request.regionOfInterest = CGRect(x: 0.05, y: 0.16, width: 0.9, height: 0.68)
-            }
-
-            let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: orientation, options: [:])
+            // 已经是裁剪后的框内图像，三种方向都在框内找
+            let handler = VNImageRequestHandler(ciImage: scanImage, orientation: orientation, options: [:])
             guard (try? handler.perform([request])) != nil, let results = request.results else { continue }
 
             var joined = ""
@@ -933,10 +929,16 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         guard let object = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
               let value = object.stringValue else { return }
 
-        // 只在取景框内识别：码面中心落在框外就当没看到
-        if let rect = metadataScanRect {
+        // 只在取景框内识别：码面中心落在框外一律当没看到；框还没就绪时也不识别
+        guard let region = scanRegionInView else { return }
+        if let layer = previewLayer, let transformed = layer.transformedMetadataObject(for: object) {
+            let center = CGPoint(x: transformed.bounds.midX, y: transformed.bounds.midY)
+            guard region.contains(center) else { return }
+        } else if let rect = metadataScanRect {
             let center = CGPoint(x: object.bounds.midX, y: object.bounds.midY)
             guard rect.contains(center) else { return }
+        } else {
+            return
         }
 
         // 识别范围不符：当作没有识别到，不锁定、不回调
@@ -1192,6 +1194,19 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         }
         scanRegionViewSize = view.bounds.size
         metadataScanRect = layer.metadataOutputRectConverted(fromLayerRect: rect)
+    }
+
+    /// 取景框内的画面（裁掉框外）：框外一律不参与条码/文字识别
+    private func scanRegionCIImage(for pixelBuffer: CVPixelBuffer) -> CIImage? {
+        guard let roi = visionRegion(for: pixelBuffer) else { return nil }
+        let bw = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
+        let bh = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
+        let rect = CGRect(x: roi.minX * bw, y: roi.minY * bh,
+                          width: roi.width * bw, height: roi.height * bh).integral
+        guard rect.width > 16, rect.height > 16 else { return nil }
+        return CIImage(cvPixelBuffer: pixelBuffer)
+            .cropped(to: rect)
+            .transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
     }
 
     /// 把取景框换算成 Vision 归一化坐标（原点左下，按 resizeAspectFill 的裁剪关系换算）
