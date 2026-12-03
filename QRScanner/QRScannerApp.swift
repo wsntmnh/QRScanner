@@ -25,6 +25,20 @@ struct QRScannerApp: App {
     }
 }
 
+/// 启动闸门：启动页显示期间，扫码/条码/车架号三条识别通道全部静默，淡出结束后统一放开
+final class ScanLaunchGate {
+    static let shared = ScanLaunchGate()
+    static let didFinishNotification = Notification.Name("ScanLaunchGate.didFinish")
+
+    private(set) var finished = false
+
+    func finish() {
+        guard !finished else { return }
+        finished = true
+        NotificationCenter.default.post(name: Self.didFinishNotification, object: nil)
+    }
+}
+
 /// 根视图：先显示启动页，淡出后交给主界面
 struct RootView: View {
     /// 启动页停留时长
@@ -52,6 +66,9 @@ struct RootView: View {
             withAnimation(.easeInOut(duration: splashFade)) {
                 showSplash = false
             }
+            // 等淡出真正结束再放开识别：启动页期间一律不识别
+            try? await Task.sleep(nanoseconds: UInt64(splashFade * 1_000_000_000))
+            ScanLaunchGate.shared.finish()
         }
     }
 }

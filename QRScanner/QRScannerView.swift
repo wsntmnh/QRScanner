@@ -137,6 +137,18 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         view.backgroundColor = .black
         checkPermission()
 
+        if launchHolding {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(launchDidFinish),
+                name: ScanLaunchGate.didFinishNotification,
+                object: nil
+            )
+            let work = DispatchWorkItem { [weak self] in self?.launchDidFinish() }
+            launchReleaseWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
+        }
+
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(appDidEnterBackground),
@@ -151,14 +163,26 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         )
     }
 
+    /// 启动页结束：放开识别，并清掉启动期残留的锁定/冷却状态
+    @objc private func launchDidFinish() {
+        launchReleaseWork?.cancel()
+        launchReleaseWork = nil
+        scanLock.lock()
+        launchHolding = false
+        hasScanned = false
+        lastScanTime = nil
+        scanLock.unlock()
+    }
+
     deinit {
         NotificationCenter.default.removeObserver(self)
     }
 
-    /// 启动画面总时长（停留 1.15s + 淡出 0.45s）。这段时间内不识别，
-    /// 到点自动放开，不依赖任何外部调用，避免出现"一进去就扫不动"。
-    static let launchScanGuard: TimeInterval = 1.6
-    private var scanReadyAt = Date().addingTimeInterval(QRScannerViewController.launchScanGuard)
+    /// 启动页是否还在显示：true 期间条码元数据、Vision 码、车架号 OCR 三条通道全部静默。
+    /// 结束信号由 RootView 在启动页淡出完成后发出（ScanLaunchGate 通知），另有 4 秒兜底，
+    /// 保证不会出现"启动页过了还扫不动"。
+    private var launchHolding = !ScanLaunchGate.shared.finished
+    private var launchReleaseWork: DispatchWorkItem?
 
     /// 所有 startRunning / stopRunning 都走 sessionQueue：
     /// AVFoundation 不允许在多个线程上同时启停同一个 Session，否则可能直接崩溃
@@ -706,23 +730,24 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard output === videoDataOutput else { return }
 
-        // 正在处理一次识别、或还在冷却期，就跳过这一帧
+        // 启动页期间 / 正在处理一次识别 / 还在冷却期，就跳过这一帧
         scanLock.lock()
+        let holding = launchHolding
         let busy = hasScanned
         let cooling = lastScanTime.map { Date().timeIntervalSince($0) < scanCooldown } ?? false
         scanLock.unlock()
-        if busy || cooling { return }
+        if holding || busy || cooling { return }
 
         let now = Date()
         if now.timeIntervalSince(lastVisionDate) < visionInterval { return }
         lastVisionDate = now
 
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        // 取景框还没算出来就不识别；裁到框内，框外内容根本不进入识别
-        guard let scanImage = scanRegionCIImage(for: pixelBuffer) else { return }
+        // 只切取景框内那一块：框外像素根本不进入识别，取景框没算出来就整帧不识别
+        guard let frame = croppedFrame(pixelBuffer) else { return }
 
         let request = VNDetectBarcodesRequest()
-        let handler = VNImageRequestHandler(ciImage: scanImage, orientation: .up, options: [:])
+        let handler = VNImageRequestHandler(cgImage: frame, orientation: .up, options: [:])
         do {
             try handler.perform([request])
         } catch {
@@ -730,7 +755,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         }
 
         guard let observations = request.results, !observations.isEmpty else {
-            scheduleVINRecognition(pixelBuffer: pixelBuffer)
+            scheduleVINRecognition(frame: frame)
             return
         }
 
@@ -748,7 +773,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             return a.0.boundingBox.width * a.0.boundingBox.height > b.0.boundingBox.width * b.0.boundingBox.height
         }).first else {
             // 画面里的码被识别规则挡掉了，继续找车架号钢印
-            scheduleVINRecognition(pixelBuffer: pixelBuffer)
+            scheduleVINRecognition(frame: frame)
             return
         }
 
@@ -775,21 +800,16 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     // MARK: - 车架号自动识别
-    private func scheduleVINRecognition(pixelBuffer: CVPixelBuffer) {
+    private func scheduleVINRecognition(frame: CGImage) {
         let now = Date()
         if vinBusy || now.timeIntervalSince(lastVINDate) < vinInterval { return }
         lastVINDate = now
         vinBusy = true
 
-        // 原来是把整帧 memcpy 到一块新缓冲（.photo 预设下 20MB+，一秒一次纯属白烧电）。
-        // 现在只把取景框那一小块用 GPU 渲染到自己的小缓冲，体积降到约 1/10。
-        guard let crop = makeVINCropBuffer(from: pixelBuffer) else {
-            vinBusy = false
-            return
-        }
+        // frame 已经是取景框内那一块（框外像素在切帧时就丢掉了），体积只有整帧的 1/10 左右
         vinQueue.async { [weak self] in
             guard let self else { return }
-            let match = self.recognizeVIN(in: CIImage(cvPixelBuffer: crop))
+            let match = self.recognizeVIN(in: frame)
             DispatchQueue.main.async {
                 self.vinBusy = false
                 if let match {
@@ -802,40 +822,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         }
     }
 
-    /// 把取景框内的画面渲染到一块独立的小 pixel buffer（BGRA），交给后台做 OCR。
-    /// 好处是不用持有相机那帧大图，也不用整帧拷贝。
-    private func makeVINCropBuffer(from pixelBuffer: CVPixelBuffer) -> CVPixelBuffer? {
-        guard let roi = visionRegion(for: pixelBuffer) else { return nil }
-        let bw = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
-        let bh = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
-        let bounds = CGRect(x: 0, y: 0, width: bw, height: bh)
-        let rect = CGRect(x: roi.minX * bw, y: roi.minY * bh,
-                          width: roi.width * bw, height: roi.height * bh)
-            .integral
-            .intersection(bounds)
-        guard rect.width > 32, rect.height > 32 else { return nil }
-
-        let image = CIImage(cvPixelBuffer: pixelBuffer)
-            .cropped(to: rect)
-            .transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
-
-        var output: CVPixelBuffer?
-        let attrs: [CFString: Any] = [kCVPixelBufferIOSurfacePropertiesKey: [:]]
-        let status = CVPixelBufferCreate(
-            kCFAllocatorDefault,
-            Int(rect.width),
-            Int(rect.height),
-            kCVPixelFormatType_32BGRA,
-            attrs as CFDictionary,
-            &output
-        )
-        guard status == kCVReturnSuccess, let buffer = output else { return nil }
-        Self.vinCIContext.render(image, to: buffer)
-        return buffer
-    }
-
     /// 框内画面（已裁好）上跑一次文字识别，方向轮流试（钢印常常竖排）
-    private func recognizeVIN(in scanImage: CIImage) -> (vin: String, score: Int)? {
+    private func recognizeVIN(in scanImage: CGImage) -> (vin: String, score: Int)? {
 
         // 三个方向轮流试：钢印有竖排也有横排。单次只跑一个方向（3 秒覆盖一圈），
         // 原来每次跑三个方向 + .accurate，是整套流程里最费电的一步。
@@ -852,7 +840,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     private func runVINOCR(
-        on image: CIImage,
+        on image: CGImage,
         orientation: CGImagePropertyOrientation,
         level: VNRequestTextRecognitionLevel
     ) -> (vin: String, score: Int)? {
@@ -860,7 +848,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         request.recognitionLevel = level
         request.usesLanguageCorrection = false
         request.recognitionLanguages = ["en-US"]
-        let handler = VNImageRequestHandler(ciImage: image, orientation: orientation, options: [:])
+        let handler = VNImageRequestHandler(cgImage: image, orientation: orientation, options: [:])
         guard (try? handler.perform([request])) != nil, let results = request.results else { return nil }
 
         var best: (vin: String, score: Int)?
@@ -887,10 +875,11 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         // 只认 L 开头的车架号时，其他 VIN 静默忽略
         if !recognizeAnyCode && !match.vin.hasPrefix("L") { return }
         scanLock.lock()
+        let holding = launchHolding
         let busy = hasScanned
         let cooling = lastScanTime.map { Date().timeIntervalSince($0) < scanCooldown } ?? false
         scanLock.unlock()
-        if busy || cooling { return }
+        if holding || busy || cooling { return }
 
         // 校验位对得上（score ≥ 16）直接出结果；对不上则要求连续两次读到同一个号
         if match.score < 16 {
@@ -956,9 +945,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         scanLock.lock()
         defer { scanLock.unlock() }
 
-        guard !hasScanned else { return }
-        // 启动画面还没结束：不识别、不回调
-        guard Date() >= scanReadyAt else { return }
+        guard !hasScanned, !launchHolding else { return }
 
         // 冷却时间检查：两次扫描间隔至少 1.5 秒
         if let lastTime = lastScanTime, Date().timeIntervalSince(lastTime) < scanCooldown {
@@ -1225,6 +1212,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     private func refreshMetadataScanRect() {
+        // 帧裁切换算要用屏幕尺寸：放在最前面无条件更新，避免启动早期一直是 0 导致框内什么都不识别
+        scanRegionViewSize = view.bounds.size
         guard let rect = scanRegionInView,
               let layer = previewLayer,
               layer.bounds.width > 1, layer.bounds.height > 1 else {
@@ -1235,43 +1224,51 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         metadataScanRect = layer.metadataOutputRectConverted(fromLayerRect: rect)
     }
 
-    /// 取景框内的画面（裁掉框外）：框外一律不参与条码/文字识别
-    private func scanRegionCIImage(for pixelBuffer: CVPixelBuffer) -> CIImage? {
-        guard let roi = visionRegion(for: pixelBuffer) else { return nil }
-        let bw = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
-        let bh = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
-        let rect = CGRect(x: roi.minX * bw, y: roi.minY * bh,
-                          width: roi.width * bw, height: roi.height * bh).integral
-        guard rect.width > 16, rect.height > 16 else { return nil }
-        return CIImage(cvPixelBuffer: pixelBuffer)
-            .cropped(to: rect)
-            .transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
+    /// 取景框内的画面（像素坐标，左上原点）：框外一律裁掉，识别只可能看到框内内容。
+    /// 统一走这一条路径，条码识别和车架号 OCR 共用同一块区域，不会再出现"框外也识别"。
+    private func croppedFrame(_ pixelBuffer: CVPixelBuffer) -> CGImage? {
+        var image = CIImage(cvPixelBuffer: pixelBuffer)
+        // 帧若还是横的（旋转没生效、或外接设备），先转到竖屏，保证和取景框坐标系一致
+        if image.extent.width > image.extent.height {
+            image = image.oriented(.right)
+        }
+        let extent = image.extent
+        guard extent.width > 1, extent.height > 1 else { return nil }
+        guard let roi = frameRectInImage(extent.size) else { return nil }
+
+        // CIImage 原点在左下：把左上原点的像素矩形翻过来再裁
+        let ciRect = CGRect(
+            x: roi.minX,
+            y: extent.height - roi.maxY,
+            width: roi.width,
+            height: roi.height
+        ).integral.intersection(extent)
+        guard ciRect.width > 16, ciRect.height > 16 else { return nil }
+        return Self.vinCIContext.createCGImage(image, from: ciRect)
     }
 
-    /// 把取景框换算成 Vision 归一化坐标（原点左下，按 resizeAspectFill 的裁剪关系换算）
-    private func visionRegion(for pixelBuffer: CVPixelBuffer) -> CGRect? {
+    /// 取景框（视图坐标，左上原点）→ 帧像素坐标（左上原点）
+    /// 换算依据是 resizeAspectFill：帧按 max 比例铺满屏幕，两侧/上下对称裁掉
+    private func frameRectInImage(_ imageSize: CGSize) -> CGRect? {
         guard let rect = scanRegionInView else { return nil }
-        let size = scanRegionViewSize
-        let bw = CGFloat(CVPixelBufferGetWidth(pixelBuffer))
-        let bh = CGFloat(CVPixelBufferGetHeight(pixelBuffer))
-        guard size.width > 1, size.height > 1, bw > 1, bh > 1 else { return nil }
+        let viewSize = scanRegionViewSize
+        guard viewSize.width > 1, viewSize.height > 1,
+              imageSize.width > 1, imageSize.height > 1 else { return nil }
 
-        let scale = max(size.width / bw, size.height / bh)
-        let offX = (bw * scale - size.width) / 2
-        let offY = (bh * scale - size.height) / 2
+        let scale = max(viewSize.width / imageSize.width, viewSize.height / imageSize.height)
+        let offX = (imageSize.width * scale - viewSize.width) / 2
+        let offY = (imageSize.height * scale - viewSize.height) / 2
 
-        let x0 = min(max((rect.minX + offX) / scale / bw, 0), 1)
-        let x1 = min(max((rect.maxX + offX) / scale / bw, 0), 1)
-        let yTop = min(max((rect.minY + offY) / scale / bh, 0), 1)
-        let yBot = min(max((rect.maxY + offY) / scale / bh, 0), 1)
-        guard x1 - x0 > 0.02, yBot - yTop > 0.02 else { return nil }
-
-        // 边界处放宽 1.5%，避免码贴边时抖动漏扫
-        let rx = max(x0 - 0.015, 0)
-        let ry = max(1 - yBot - 0.015, 0)
-        let rw = min(x1 + 0.015, 1) - rx
-        let rh = min(1 - yTop + 0.015, 1) - ry
-        return CGRect(x: rx, y: ry, width: rw, height: rh)
+        let pixelRect = CGRect(
+            x: (rect.minX + offX) / scale,
+            y: (rect.minY + offY) / scale,
+            width: rect.width / scale,
+            height: rect.height / scale
+        ).integral
+        let bounds = CGRect(origin: .zero, size: imageSize)
+        let clipped = pixelRect.intersection(bounds)
+        guard clipped.width > 16, clipped.height > 16 else { return nil }
+        return clipped
     }
 
     // MARK: - 点按对焦 / 曝光
