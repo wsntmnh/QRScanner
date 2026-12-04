@@ -1,6 +1,6 @@
 QRScanner（扫码 · 车架号台账）iOS 源码
 ====================================
-版本：2.8.2 build 403（闪光灯自动和手动，见 FLASH-AUTO-MANUAL-2.8.2.md）
+版本：2.8.3 build 404（扫描界面加闪光灯开关，见 FLASH-SWITCH-2.8.3.md）
 
 内容
 - QRScanner.xcodeproj      Xcode 工程
