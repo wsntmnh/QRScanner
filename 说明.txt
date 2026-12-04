@@ -1,6 +1,6 @@
 QRScanner（扫码 · 车架号台账）iOS 源码
 ====================================
-版本：2.8.0 build 401（代码检查正式版，见 RELEASE-2.8.0.md）
+版本：2.8.1 build 402（自动拍照模糊修复，见 PHOTO-BLUR-FIX-2.8.1.md）
 
 内容
 - QRScanner.xcodeproj      Xcode 工程
