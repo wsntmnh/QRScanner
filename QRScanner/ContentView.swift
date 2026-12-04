@@ -549,6 +549,9 @@ struct ContentView: View {
                 LocationManager.shared.stopUpdating()
             }
         }
+        .onChange(of: settings.torchMode) { _, _ in
+            scannerController?.torchModeDidChange()
+        }
         .onChange(of: settings.photoQuality) { _, _ in
             scannerController?.updateSessionPreset()
         }
@@ -1065,8 +1068,8 @@ struct ContentView: View {
     // MARK: - 手电筒
     private func toggleTorch() {
         guard let controller = scannerController else { return }
-        // 状态翻转完全由 setTorch 的结果和通知驱动，避免与实际状态不一致
-        let success = controller.setTorch(on: !isTorchOn)
+        // 开关逻辑在相机层：手动模式直接开关，自动模式下点按是手动覆盖
+        let success = controller.toggleTorch()
         if !success {
             showError(message: "当前设备不支持手电筒")
         }
@@ -1366,6 +1369,22 @@ struct SettingsView: View {
         }
 
         Section {
+            Picker("手电筒", selection: $settings.torchMode) {
+                ForEach(SettingsManager.TorchMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            Text(settings.torchMode.description)
+                .font(.footnote)
+                .foregroundColor(.secondary)
+        } header: {
+            Text("手电筒")
+        } footer: {
+            Text("自动：天黑自动开灯，天亮自动关灯；底部按钮点一下是手动覆盖，下次天黑/天亮切换时自动接管。")
+        }
+
+        Section {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("框外玻璃透明度")
@@ -1409,6 +1428,22 @@ struct SettingsView: View {
             Text("照片清晰度")
         } footer: {
             Text("照片清晰度越高，单张体积越大；清晰度不影响扫码速度。")
+        }
+
+        Section {
+            Picker("闪光灯", selection: $settings.flashMode) {
+                ForEach(SettingsManager.FlashMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            Text(settings.flashMode.description)
+                .font(.footnote)
+                .foregroundColor(.secondary)
+        } header: {
+            Text("闪光灯")
+        } footer: {
+            Text("拍照时的闪光灯模式；没有闪光灯的机型上不生效。")
         }
 
         Section {
