@@ -1295,6 +1295,7 @@ struct SettingsView: View {
         case photo = "拍照"
         case watermark = "水印"
         case data = "数据"
+        case about = "关于"
 
         var id: String { rawValue }
     }
@@ -1313,20 +1314,6 @@ struct SettingsView: View {
 
                 List {
                     tabContent
-
-                    // 关于在设置里单独列一项，不属于任何分栏
-                    Section {
-                        NavigationLink {
-                            AboutView()
-                        } label: {
-                            HStack {
-                                Text("关于")
-                                Spacer(minLength: 8)
-                                Text(appVersionText)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                    }
                 }
                 .listStyle(.insetGrouped)
             }
@@ -1352,8 +1339,10 @@ struct SettingsView: View {
             photoTab
         } else if selectedTab == .watermark {
             watermarkTab
-        } else {
+        } else if selectedTab == .data {
             dataTab
+        } else {
+            AboutSections()
         }
     }
 
@@ -1599,33 +1588,28 @@ fileprivate var appVersionText: String {
     return b.isEmpty ? v : "\(v)（\(b)）"
 }
 
-// MARK: - 关于页面（单独一页）
-struct AboutView: View {
+// MARK: - 关于分栏内容（版本 / 作者 / 邮箱）
+struct AboutSections: View {
     var body: some View {
-        List {
-            Section {
-                LabeledContent("版本", value: appVersionText)
-                LabeledContent("作者", value: "史冬亮")
-                Button {
-                    if let url = URL(string: "mailto:36882323@qq.com") {
-                        UIApplication.shared.open(url)
-                    }
-                } label: {
-                    HStack {
-                        Text("邮箱")
-                            .foregroundColor(.primary)
-                        Spacer(minLength: 8)
-                        Text("36882323@qq.com")
-                            .foregroundColor(.secondary)
-                    }
+        Section {
+            LabeledContent("版本", value: appVersionText)
+            LabeledContent("作者", value: "史冬亮")
+            Button {
+                if let url = URL(string: "mailto:36882323@qq.com") {
+                    UIApplication.shared.open(url)
                 }
-            } header: {
-                Text("关于")
+            } label: {
+                HStack {
+                    Text("邮箱")
+                        .foregroundColor(.primary)
+                    Spacer(minLength: 8)
+                    Text("36882323@qq.com")
+                        .foregroundColor(.secondary)
+                }
             }
+        } header: {
+            Text("关于")
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle("关于")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
