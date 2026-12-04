@@ -12,10 +12,13 @@ import Vision
 struct ContentView: View {
     /// 启动画面是否还在显示：期间不做任何识别
     @StateObject private var settings = SettingsManager.shared
+    @ObservedObject private var historyManager = HistoryManager.shared
     @State private var showError = false
     @State private var errorMessage = ""
     @State private var showImagePicker = false
     @State private var showSuccess = false
+    /// 扫到码时取景框角闪绿光的开关，0.7 秒后自动熄灭
+    @State private var scanFlash = false
     @State private var successMessage = ""
     @State private var resetScanFlag = false
     @State private var isTorchOn = false
@@ -86,8 +89,19 @@ struct ContentView: View {
                 ZStack(alignment: .topLeading) {
                     // 框外做磨砂玻璃：只有取景框内保持通透
                     ScanGlassScrim(region: rect, transparency: settings.scanGlassTransparency)
-                    ScanFrameOverlay(region: rect)
+                    ScanFrameOverlay(region: rect, highlight: scanFlash)
                     ScanLineOverlay(region: rect, screenWidth: geo.size.width)
+                    // 框下提示：新手一眼知道对准什么
+                    VStack(spacing: 3) {
+                        Text("将车架号放入框内")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.white)
+                        Text("支持二维码 / 条形码 / 钢印识别")
+                            .font(.system(size: 12))
+                            .foregroundColor(.white.opacity(0.65))
+                    }
+                    .shadow(color: .black.opacity(0.6), radius: 4)
+                    .position(x: rect.midX, y: min(rect.maxY + 34, geo.size.height - 250))
                 }
                 .onAppear { scanRegion = rect }
                 .onChange(of: rect) { _, newValue in scanRegion = newValue }
@@ -98,6 +112,20 @@ struct ContentView: View {
             // 顶部按钮栏
             VStack {
                 HStack {
+                    // 今日计数：左上角
+                    HStack(spacing: 5) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 12))
+                        Text("今日已扫 \(todayCount)")
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 12)
+                    .frame(height: 36)
+                    .background(Color.black.opacity(0.4))
+                    .clipShape(Capsule())
+                    .padding(.top, 12)
+                    .padding(.leading, 16)
                     Spacer()
                     Button(action: {
                         showSettings = true
@@ -571,6 +599,11 @@ struct ContentView: View {
         return CGRect(x: (w - boxW) / 2, y: y, width: boxW, height: boxH)
     }
 
+    /// 今天已扫的记录数（左上角计数）
+    private var todayCount: Int {
+        historyManager.records.filter { Calendar.current.isDateInToday($0.timestamp) }.count
+    }
+
     // MARK: - 启动自检
     /// 相机初始化是异步的，等 4 秒还没拿到控制器/镜头列表就认为启动失败，弹出兜底提示。
     private func scheduleBootCheck() {
@@ -825,6 +858,14 @@ struct ContentView: View {
         lastScanSource = source
         let generator = UINotificationFeedbackGenerator()
         generator.notificationOccurred(.success)
+
+        // 扫到时框角闪一下绿光（仅相机扫码；相册导入不闪取景框）
+        if source == .camera {
+            withAnimation { scanFlash = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                withAnimation { scanFlash = false }
+            }
+        }
 
         let recordID = HistoryManager.shared.addRecord(content: result, source: source, symbology: symbology, direction: direction)
         UIPasteboard.general.string = result
@@ -1748,6 +1789,8 @@ struct ScanHole: Shape {
 
 struct ScanFrameOverlay: View {
     var region: CGRect
+    /// 扫到码时框角闪绿光
+    var highlight: Bool = false
 
     var body: some View {
         Canvas { ctx, _ in
@@ -1780,9 +1823,10 @@ struct ScanFrameOverlay: View {
                                  control: CGPoint(x: region.maxX, y: region.maxY))
             corners.addLine(to: CGPoint(x: region.maxX, y: region.maxY - arm))
 
-            ctx.stroke(corners, with: .color(.white.opacity(0.92)),
+            ctx.stroke(corners, with: .color(highlight ? .green : .white.opacity(0.92)),
                        style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
         }
+        .shadow(color: highlight ? Color.green.opacity(0.9) : Color.clear, radius: highlight ? 12 : 0)
         .allowsHitTesting(false)
     }
 }
