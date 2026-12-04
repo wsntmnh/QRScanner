@@ -1101,10 +1101,10 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         let contentText = NSAttributedString(string: truncatedContent, attributes: contentAttributes)
         let directionText = directionTitle.isEmpty ? nil : NSAttributedString(string: directionTitle, attributes: directionAttributes)
 
-        // 可选：位置信息水印（与内容水印同字号、同色）
+        // 可选：位置信息水印（与内容水印同字号、同色；手动选的位置优先，否则用自动定位）
         var locationText: NSAttributedString? = nil
         if SettingsManager.shared.showLocationInWatermark,
-           let address = LocationManager.shared.currentAddress,
+           let address = SettingsManager.shared.watermarkLocationText,
            !address.isEmpty {
             let truncatedAddress = address.count > maxContentLength
                 ? String(address.prefix(maxContentLength)) + "..."
