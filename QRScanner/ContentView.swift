@@ -129,6 +129,24 @@ struct ContentView: View {
                     .padding(.top, 12)
                     .padding(.leading, 16)
                     Spacer()
+                    // 手电筒模式开关：点一下在手动/自动之间切，模式存在设置里
+                    Button(action: {
+                        settings.torchMode = settings.torchMode == .auto ? .manual : .auto
+                    }) {
+                        HStack(spacing: 5) {
+                            Image(systemName: settings.torchMode == .auto ? "flashlight.on.fill" : "flashlight.off.fill")
+                                .font(.system(size: 12))
+                            Text(settings.torchMode == .auto ? "自动" : "手动")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .foregroundColor(settings.torchMode == .auto ? .yellow : .white)
+                        .padding(.horizontal, 12)
+                        .frame(height: 36)
+                        .background(Color.black.opacity(0.4))
+                        .clipShape(Capsule())
+                    }
+                    .padding(.top, 12)
+                    .padding(.trailing, 8)
                     Button(action: {
                         showSettings = true
                     }) {
