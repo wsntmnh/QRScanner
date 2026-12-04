@@ -42,7 +42,8 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         super.init()
         
         manager.delegate = self
-        // 水印位置要准：最高精度 + 不按距离筛选，静止时也要持续收 fix（精度是慢慢收敛的）；
+        // 水印位置要准：最高精度 + 不按距离筛选（精度是慢慢收敛的，静止时也要持续收 fix）；
+        // 但拿到好 fix（≤10 米）或 30 秒超时就自动停，不让 GPS 一直开着耗电。
         // 定位只在扫码界面打开且位置水印开关打开时工作，退出即停
         manager.desiredAccuracy = kCLLocationAccuracyBest
         manager.distanceFilter = kCLDistanceFilterNone
@@ -65,14 +66,28 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private var wantsUpdates = false
+    /// 定位超时保护：30 秒还没拿到好 fix 就停，拿当时最准的 fix 用，不让 GPS 一直空转
+    private var updateStopTimer: Timer?
 
     @objc private func appDidEnterBackground() {
+        updateStopTimer?.invalidate()
+        updateStopTimer = nil
         manager.stopUpdatingLocation()
     }
 
     @objc private func appWillEnterForeground() {
         guard wantsUpdates else { return }
+        beginUpdates()
+    }
+
+    /// 真正开定位的唯一入口：开硬件更新 + 挂 30 秒超时保护
+    private func beginUpdates() {
+        wantsUpdates = true
         manager.startUpdatingLocation()
+        updateStopTimer?.invalidate()
+        updateStopTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
+            self?.stopUpdating()
+        }
     }
 
     /// 开始定位（已授权则直接更新，未授权则弹出系统授权请求）
@@ -81,13 +96,14 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             manager.requestWhenInUseAuthorization()
         } else if manager.authorizationStatus == .authorizedWhenInUse
                     || manager.authorizationStatus == .authorizedAlways {
-            wantsUpdates = true
-            manager.startUpdatingLocation()
+            beginUpdates()
         }
     }
 
     func stopUpdating() {
         wantsUpdates = false
+        updateStopTimer?.invalidate()
+        updateStopTimer = nil
         manager.stopUpdatingLocation()
     }
 
@@ -105,8 +121,7 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         let status = manager.authorizationStatus
         isAuthorized = status == .authorizedWhenInUse || status == .authorizedAlways
         if isAuthorized {
-            wantsUpdates = true
-            manager.startUpdatingLocation()
+            beginUpdates()
         }
     }
 
@@ -121,6 +136,13 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         currentAccuracy = location.horizontalAccuracy
         if location.horizontalAccuracy <= 100 {
             currentCoordinate = location.coordinate
+        }
+
+        // 够准（≤10 米）就停：水印只要一个好 fix，没必要让 GPS 一直开着耗电；
+        // 下面这行 fix 仍会正常反解析（反解析和定位硬件无关）。
+        // 再定位的触发：回到扫码界面、点「刷新」、重开水印开关，都会调 startUpdating() 重开
+        if location.horizontalAccuracy <= 10 {
+            stopUpdating()
         }
 
         // 误差大于 100 米的 fix 不值得反解析（基站/粗定位），等更准的
