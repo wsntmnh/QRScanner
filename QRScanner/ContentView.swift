@@ -1654,7 +1654,6 @@ final class NearbyPlacePickerModel: ObservableObject {
         let name: String
         let address: String     // 区 + 路 + 门牌，如“江宁区胜太西路66号”
         let distance: CLLocationDistance
-        let coordinate: CLLocationCoordinate2D
     }
 
     @Published private(set) var places: [Place] = []
@@ -1799,7 +1798,7 @@ final class NearbyPlacePickerModel: ObservableObject {
         let distance = CLLocation(latitude: center.latitude, longitude: center.longitude)
             .distance(from: CLLocation(latitude: coord.latitude, longitude: coord.longitude))
         let id = "\(name)|\(coord.latitude),\(coord.longitude)"
-        return Place(id: id, name: name, address: addressLine(for: item.placemark), distance: distance, coordinate: coord)
+        return Place(id: id, name: name, address: addressLine(for: item.placemark), distance: distance)
     }
 
     /// 地址行：区 + 路 + 门牌，如“江宁区胜太西路66号”
@@ -1933,7 +1932,6 @@ struct LocationPickerView: View {
                     ForEach(visiblePlaces) { place in
                         Button {
                             settings.customLocationText = place.name
-                            settings.noteLocation(place.name)
                         } label: {
                             HStack(alignment: .top, spacing: 8) {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -1989,7 +1987,6 @@ struct LocationPickerView: View {
                     let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !text.isEmpty else { return }
                     settings.customLocationText = text
-                    settings.noteLocation(text)
                 }
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -2006,7 +2003,6 @@ struct LocationPickerView: View {
                         settings.customLocationText = ""
                     } else if let address = locationManager.currentAddress {
                         settings.customLocationText = address
-                        settings.noteLocation(address)
                     }
                 }
                 Spacer()
