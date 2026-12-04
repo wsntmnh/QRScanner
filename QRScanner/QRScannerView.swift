@@ -646,15 +646,9 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
                 session.addOutput(videoDataOutput)
                 videoDataOutput.setSampleBufferDelegate(self, queue: self.frameQueue)
                 // 竖屏取景：把帧旋转到正向，否则 Vision 会在横向坐标系里找码
-                if let connection = videoDataOutput.connection(with: .video) {
-                    if connection.isVideoRotationAngleSupported(90) {
-                        connection.videoRotationAngle = 90
-                    }
-                    // Vision 最多每 0.5 秒跑一次，视频流没必要 30fps 全速送：限到 15fps，
-                    // 帧回调的量减半；预览和硬件码检测走别的连接，不受影响
-                    if connection.isVideoMinFrameDurationSupported {
-                        connection.videoMinFrameDuration = CMTimeMake(value: 1, timescale: 15)
-                    }
+                if let connection = videoDataOutput.connection(with: .video),
+                   connection.isVideoRotationAngleSupported(90) {
+                    connection.videoRotationAngle = 90
                 }
                 self.videoDataOutput = videoDataOutput
             }
