@@ -742,8 +742,15 @@ struct ContentView: View {
     // MARK: - 扫描结果处理
     private func handleScanResult(result: String, symbology: String, source: ScanRecord.ScanSource = .camera) {
         scanThumb = nil
-        // 内容里能找出 17 位车架号就只存车架号，导出一份干净的车架号清单
-        let normalized = ScanRecord.vinInText(result) ?? result
+        // 只有车架号 OCR 通道才在整段文字里找 17 位 VIN；普通二维码/条码
+        // （如 URL、商品码）里也可能恰好有 17 个字母数字，直接用 vinInText
+        // 会把原文截成一段假 VIN、丢掉原内容。普通通道只认严格的 17 位 VIN。
+        let normalized: String
+        if symbology.contains("车架号") {
+            normalized = ScanRecord.vinInText(result) ?? result
+        } else {
+            normalized = ScanRecord.vinString(from: result) ?? result
+        }
 
         // 同样的数据只记一次：相机几秒内反复上报同一条 → 直接跳过
         if source == .camera, HistoryManager.shared.hasRecentRecord(content: normalized, within: 5) {
