@@ -122,7 +122,7 @@ enum VINOCR {
                 let vin = String(chars[start..<(start + 17)])
                 guard isVINCharSet(vin) else { continue }
                 var score = 10
-                if isValidCheckDigit(vin) { score += 6 }
+                if ScanRecord.isValidCheckDigit(vin) { score += 6 }
                 if vin.suffix(6).allSatisfy({ $0.isNumber }) { score += 2 }
                 if start == 0 { score += 1 }
                 found[vin] = max(found[vin] ?? 0, score)
@@ -136,32 +136,6 @@ enum VINOCR {
     private static func isVINCharSet(_ vin: String) -> Bool {
         let allowed = Set("ABCDEFGHJKLMNPRSTUVWXYZ0123456789")
         return vin.allSatisfy { allowed.contains($0) }
-    }
-
-    /// 第 9 位校验位（GB 16735 / 北美规则）
-    private static func isValidCheckDigit(_ vin: String) -> Bool {
-        let values: [Character: Int] = [
-            "A": 1, "B": 2, "C": 3, "D": 4, "E": 5, "F": 6, "G": 7, "H": 8,
-            "J": 1, "K": 2, "L": 3, "M": 4, "N": 5, "P": 7, "R": 9,
-            "S": 2, "T": 3, "U": 4, "V": 5, "W": 6, "X": 7, "Y": 8, "Z": 9
-        ]
-        let weights = [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2]
-        var sum = 0
-        for (index, ch) in vin.enumerated() {
-            let value: Int
-            if let digit = ch.wholeNumberValue {
-                value = digit
-            } else if let mapped = values[ch] {
-                value = mapped
-            } else {
-                return false
-            }
-            sum += value * weights[index]
-        }
-        let check = sum % 11
-        let expected = check == 10 ? "X" : String(check)
-        let checkIndex = vin.index(vin.startIndex, offsetBy: 8)
-        return String(vin[checkIndex]) == expected
     }
 
     // MARK: - 图像预处理
