@@ -20,6 +20,8 @@ class SettingsManager: ObservableObject {
     private let photoQualityKey = "photo_quality_preset"
     private let watermarkFontSizeKey = "watermark_font_size"
     private let showLocationInWatermarkKey = "show_location_in_watermark"
+    private let customLocationTextKey = "custom_location_text"
+    private let recentLocationsKey = "recent_locations"
     private let watermarkColorKey = "watermark_color_key"
     private let watermarkFontScaleKey = "watermark_font_scale"
     private let watermarkCustomColorKey = "watermark_custom_color_hex"
@@ -195,6 +197,16 @@ class SettingsManager: ObservableObject {
             UserDefaults.standard.set(showLocationInWatermark, forKey: showLocationInWatermarkKey)
         }
     }
+
+    /// 手动选的位置文字（「选择位置」里定的）；非空时水印用它，不用自动定位
+    @Published var customLocationText: String {
+        didSet {
+            UserDefaults.standard.set(customLocationText, forKey: customLocationTextKey)
+        }
+    }
+
+    /// 最近用过的位置文字（最近 5 条），供「选择位置」里快速选用；不进备份文件
+    @Published private(set) var recentLocations: [String] = []
     
     /// ✅ 水印文字颜色
     @Published var watermarkColor: WatermarkColor {
@@ -226,7 +238,7 @@ class SettingsManager: ObservableObject {
     /// 参与备份文件的设置键
     var backupSettingKeys: [String] {
         [autoSavePhotoKey, playShutterSoundKey, photoQualityKey, watermarkFontSizeKey,
-         showLocationInWatermarkKey, watermarkColorKey, watermarkFontScaleKey,
+         showLocationInWatermarkKey, customLocationTextKey, watermarkColorKey, watermarkFontScaleKey,
          watermarkCustomColorKey, recognizeAnyCodeKey, scanGlassTransparencyKey]
     }
 
@@ -288,6 +300,7 @@ class SettingsManager: ObservableObject {
         recognizeAnyCode = defaults.object(forKey: recognizeAnyCodeKey) as? Bool ?? true
         scanGlassTransparency = min(max(defaults.object(forKey: scanGlassTransparencyKey) as? Double ?? 0.4, 0), 1)
         showLocationInWatermark = defaults.object(forKey: showLocationInWatermarkKey) as? Bool ?? false
+        customLocationText = defaults.string(forKey: customLocationTextKey) ?? ""
         if let value = defaults.string(forKey: photoQualityKey),
            let quality = PhotoQuality.allCases.first(where: { $0.rawValue == value }) {
             photoQuality = quality
@@ -306,6 +319,23 @@ class SettingsManager: ObservableObject {
         watermarkCustomColorHex = defaults.string(forKey: watermarkCustomColorKey)
     }
 
+
+    /// 水印真正用的位置文字：手动选的位置优先，否则用自动定位的地址
+    var watermarkLocationText: String? {
+        let custom = customLocationText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !custom.isEmpty { return custom }
+        return LocationManager.shared.currentAddress
+    }
+
+    /// 记一次用过的位置（最近 5 条，去重，新的排前面），供「选择位置」里快速选用
+    func noteLocation(_ place: String) {
+        let text = place.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        var list = recentLocations.filter { $0 != text }
+        list.insert(text, at: 0)
+        recentLocations = Array(list.prefix(5))
+        UserDefaults.standard.set(recentLocations, forKey: recentLocationsKey)
+    }
 
     /// 绘制水印时真正使用的颜色：自定义色优先，否则用预设色
     var resolvedWatermarkColor: UIColor {
@@ -329,6 +359,8 @@ class SettingsManager: ObservableObject {
         self.watermarkFontSize = WatermarkFontSize.allCases.first { $0.rawValue == savedWatermarkSize } ?? .medium
 
         self.showLocationInWatermark = UserDefaults.standard.object(forKey: showLocationInWatermarkKey) as? Bool ?? false
+        self.customLocationText = UserDefaults.standard.string(forKey: customLocationTextKey) ?? ""
+        self.recentLocations = UserDefaults.standard.stringArray(forKey: recentLocationsKey) ?? []
         
         // ✅ 读取保存的水印颜色，默认白色
         let savedColor = UserDefaults.standard.string(forKey: watermarkColorKey)
