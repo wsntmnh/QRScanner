@@ -321,7 +321,8 @@ struct DataExportView: View {
     @State private var importMessage = ""
     @State private var importTitle = "导入结果"
     @State private var showImportAlert = false
-    /// 备份相关弹层统一走一个 sheet，避免同层多个 .sheet 互相顶掉（之前"导入没反应"就是这个）
+    /// 备份相关弹层统一走一个 sheet，挂在下面的导出按钮上：弹层必须有真实的行视图做宿主，
+    /// 挂在 Group 上会被 List 拍平，点了只改状态、弹层一直出不来（之前“导入没反应”就是这个）
     private enum BackupSheet: Identifiable {
         case export(URL)
         case picker
@@ -722,6 +723,17 @@ struct DataExportView: View {
                 }
                 .disabled(exportText.isEmpty)
             }
+            .overlay {
+                if showCopied {
+                    Text("已复制 \(copiedCount) 条记录到剪贴板")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 12)
+                        .background(Capsule().fill(Color.black.opacity(0.8)))
+                        .transition(.opacity)
+                }
+            }
 
             Section(header: Text("备份文件"),
                     footer: Text("导出的 JSON 含全部扫描记录、品牌前缀与设置。存到「文件」App 或发给自己；换机 / 重装后用「导入备份文件」恢复。")) {
@@ -736,6 +748,22 @@ struct DataExportView: View {
                 } label: {
                     Label("导出备份文件", systemImage: "square.and.arrow.up")
                 }
+                // 弹层挂在按钮这一真实行视图上：两个按钮共用同一个 backupSheet 状态，点哪个都能弹出来
+                .sheet(item: $backupSheet) { sheet in
+                    switch sheet {
+                    case .export(let url):
+                        ExportPicker(url: url)
+                    case .picker:
+                        DocumentPicker(contentTypes: [.json]) { url in
+                            handleImport(url)
+                        }
+                    }
+                }
+                .alert(importTitle, isPresented: $showImportAlert) {
+                    Button("好", role: .cancel) {}
+                } message: {
+                    Text(importMessage)
+                }
 
                 Button {
                     backupSheet = .picker
@@ -746,32 +774,6 @@ struct DataExportView: View {
         }
         .onAppear {
             loadBrands()
-        }
-        .alert(importTitle, isPresented: $showImportAlert) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(importMessage)
-        }
-        .sheet(item: $backupSheet) { sheet in
-            switch sheet {
-            case .export(let url):
-                ExportPicker(url: url)
-            case .picker:
-                DocumentPicker(contentTypes: [.json]) { url in
-                    handleImport(url)
-                }
-            }
-        }
-        .overlay {
-            if showCopied {
-                Text("已复制 \(copiedCount) 条记录到剪贴板")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .background(Capsule().fill(Color.black.opacity(0.8)))
-                    .transition(.opacity)
-            }
         }
     }
 
