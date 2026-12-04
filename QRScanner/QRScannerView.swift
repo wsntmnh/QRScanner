@@ -1070,21 +1070,25 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         let textScale = layoutScale * userScale
         let timeFont = UIFont.systemFont(ofSize: fontSizeSetting.timeFontSize * textScale, weight: .semibold)
         let contentFont = UIFont.systemFont(ofSize: fontSizeSetting.contentFontSize * textScale, weight: .medium)
+        // 位置行单独加粗：中文地址笔画密，半粗体比常规体清楚得多
+        let locationFont = UIFont.systemFont(ofSize: fontSizeSetting.contentFontSize * textScale, weight: .semibold)
         let textColor = SettingsManager.shared.resolvedWatermarkColor
-        let shadowColor = UIColor.black.withAlphaComponent(0.8)
 
+        // 注意：不要再加描边（.strokeWidth 负值）：描边会吃掉笔画内侧，
+        // 中文小字描边后糊成一团，位置行最明显；对比度由下面的深色底框保证
         let timeAttributes: [NSAttributedString.Key: Any] = [
             .font: timeFont,
-            .foregroundColor: textColor,
-            .strokeColor: shadowColor,
-            .strokeWidth: -2.0
+            .foregroundColor: textColor
         ]
 
         let contentAttributes: [NSAttributedString.Key: Any] = [
             .font: contentFont,
-            .foregroundColor: textColor.withAlphaComponent(0.9),
-            .strokeColor: shadowColor,
-            .strokeWidth: -1.5
+            .foregroundColor: textColor
+        ]
+
+        let locationAttributes: [NSAttributedString.Key: Any] = [
+            .font: locationFont,
+            .foregroundColor: textColor
         ]
 
         // 出入库等项目名：单独一行、加粗，字号略大于内容行
@@ -1092,9 +1096,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         let directionFont = UIFont.systemFont(ofSize: fontSizeSetting.contentFontSize * textScale * 1.25, weight: .bold)
         let directionAttributes: [NSAttributedString.Key: Any] = [
             .font: directionFont,
-            .foregroundColor: textColor,
-            .strokeColor: shadowColor,
-            .strokeWidth: -2.0
+            .foregroundColor: textColor
         ]
 
         let timeText = NSAttributedString(string: timeString, attributes: timeAttributes)
@@ -1109,7 +1111,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             let truncatedAddress = address.count > maxContentLength
                 ? String(address.prefix(maxContentLength)) + "..."
                 : address
-            locationText = NSAttributedString(string: truncatedAddress, attributes: contentAttributes)
+            locationText = NSAttributedString(string: truncatedAddress, attributes: locationAttributes)
         }
 
         let maxTextWidth = size.width - 40 * layoutScale
@@ -1138,7 +1140,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         let watermarkY = size.height - watermarkHeight - bottomMargin
         let watermarkRect = CGRect(x: watermarkX, y: watermarkY, width: watermarkWidth, height: watermarkHeight)
 
-        context.setFillColor(UIColor.black.withAlphaComponent(0.55).cgColor)
+        // 底框加深（0.55 → 0.72）：照片再亮，字也贴在均匀的深底上才清楚
+        context.setFillColor(UIColor.black.withAlphaComponent(0.72).cgColor)
         let path = UIBezierPath(roundedRect: watermarkRect, cornerRadius: 10 * textScale)
         context.addPath(path.cgPath)
         context.fillPath()
