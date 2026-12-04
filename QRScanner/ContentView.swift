@@ -1544,19 +1544,12 @@ struct SettingsView: View {
                         .foregroundColor(Color(uiColor: .tertiaryLabel))
                 }
             }
-            NavigationLink {
-                DataExportView()
-            } label: {
-                HStack {
-                    Text("数据")
-                    Spacer(minLength: 8)
-                    Text("导入导出与备份")
-                        .foregroundColor(.secondary)
-                }
-            }
         } header: {
             Text("扫描记录")
         }
+
+        // 数据页直接嵌在「数据」分栏下面，不再点进新页面
+        DataExportView()
 
         Section {
             LabeledContent("版本", value: appVersionText)
