@@ -27,7 +27,7 @@ from pathlib import Path
 
 API = "https://api.github.com"
 ROOT = Path(__file__).resolve().parent
-SKIP_DIRS = {".git", "build", "DerivedData"}
+SKIP_DIRS = {".git", "build", "DerivedData", "xcuserdata", "__pycache__"}
 SKIP_SUFFIX = {".ipa", ".xcarchive", ".xcuserstate"}
 
 
@@ -84,6 +84,8 @@ def main():
     owner = os.environ.get("GITHUB_OWNER") or me["login"]
     repo = args.repo
     private = os.environ.get("PRIVATE", "0") == "1"
+    if not private:
+        print("⚠️ 默认创建公开仓库，源码将公开可见；如需私有请设置 PRIVATE=1")
 
     print(f"👤 账号: {owner}    📦 仓库: {owner}/{repo}    {'私有' if private else '公开'}")
 
@@ -142,7 +144,7 @@ def main():
     # 4) 轮询运行状态
     time.sleep(8)
     run_id, status, conclusion = None, None, None
-    for _ in range(60):  # 最多等 10 分钟
+    for _ in range(40):  # 40 次 x 15 秒 = 最多等 10 分钟（原来是 60 次，约 15 分钟，与注释不符）
         code, runs = call("GET", f"/repos/{owner}/{repo}/actions/runs?per_page=5", tok)
         if code != 200:
             sys.exit(f"❌ 查询运行失败 {code}: {runs}")
