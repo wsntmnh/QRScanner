@@ -53,10 +53,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     private static let vinCIContext = CIContext(options: [.cacheIntermediates: false])
     private let vinQueue = DispatchQueue(label: "com.shidongliang.qrscanner.vin", qos: .userInitiated)
     private var lastVINDate = Date.distantPast
-    /// 车架号 OCR 是整套流程里最耗电的一步，1.0 秒一次并轮流只跑一个方向
-    private let vinInterval: TimeInterval = 1.0
-    /// 每次只试一个方向，轮流覆盖：3 秒走完一圈，比每次跑三个方向的 CPU 占用低约 2/3
-    private var vinOrientationIndex = 0
+    /// 车架号 OCR 改回 0.5 秒一次（和条码通道同频）：识别快优先，耗电其次
+    private let vinInterval: TimeInterval = 0.5
     private var vinBusy = false
     private var pendingVIN: String?
     private var pendingVINCount = 0
@@ -822,21 +820,25 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         }
     }
 
-    /// 框内画面（已裁好）上跑一次文字识别，方向轮流试（钢印常常竖排）
+    /// 框内画面（已裁好）上跑一次文字识别：一次把三个方向都试了（钢印常常竖排），
+    /// 方向按常见程度排（横排 .up 最先），认到就停，不用等下一轮。
+    /// 原来是每轮只试一个方向、3 秒转一圈，竖排钢印最慢要 3 秒才轮到，太慢；
+    /// 改回一次全试是费电一点，但识别快是第一位的（2.7.2 的定位省电已把大头省下来了）
     private func recognizeVIN(in scanImage: CGImage) -> (vin: String, score: Int)? {
-
-        // 三个方向轮流试：钢印有竖排也有横排。单次只跑一个方向（3 秒覆盖一圈），
-        // 原来每次跑三个方向 + .accurate，是整套流程里最费电的一步。
         let orientations: [CGImagePropertyOrientation] = [.up, .right, .left]
-        let orientation = orientations[vinOrientationIndex % orientations.count]
-        vinOrientationIndex += 1
-
-        // 先走 .fast：钢印字大、笔画实，fast 大多能认出来，速度是 accurate 的 3~5 倍。
-        // fast 没认到再补一次 accurate，保证难认的钢印不漏。
-        if let fast = runVINOCR(on: scanImage, orientation: orientation, level: .fast) {
-            return fast
+        // 先走 .fast：钢印字大、笔画实，fast 大多能认出来，速度是 accurate 的 3~5 倍
+        for orientation in orientations {
+            if let fast = runVINOCR(on: scanImage, orientation: orientation, level: .fast) {
+                return fast
+            }
         }
-        return runVINOCR(on: scanImage, orientation: orientation, level: .accurate)
+        // fast 全没认到再补一次 accurate，保证难认的钢印不漏
+        for orientation in orientations {
+            if let accurate = runVINOCR(on: scanImage, orientation: orientation, level: .accurate) {
+                return accurate
+            }
+        }
+        return nil
     }
 
     private func runVINOCR(
