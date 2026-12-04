@@ -1663,8 +1663,15 @@ final class NearbyPlacePickerModel: ObservableObject {
     /// 当前是推荐列表还是关键字搜索结果
     @Published private(set) var isSearchMode = false
 
-    private var search: MKLocalSearch?
+    private var activeSearches: [MKLocalSearch] = []
     private var lastCenter: CLLocationCoordinate2D?
+    /// 请求代次：新的请求开始就 +1，旧请求的回调直接丢弃，避免刷新后旧结果覆盖新结果
+    private var requestGeneration = 0
+
+    private func cancelActiveSearches() {
+        activeSearches.forEach { $0.cancel() }
+        activeSearches.removeAll()
+    }
 
     /// 附近推荐地点：够准的坐标才搜；挪了 100 米以上、或还没结果时才重新搜
     func loadNearbyIfNeeded(center: CLLocationCoordinate2D?) {
@@ -1678,33 +1685,89 @@ final class NearbyPlacePickerModel: ObservableObject {
     }
 
     func loadNearby(center: CLLocationCoordinate2D) {
-        search?.cancel()
+        cancelActiveSearches()
+        requestGeneration += 1
+        let generation = requestGeneration
         isSearchMode = false
         errorMessage = nil
         isLoading = true
         lastCenter = center
         let request = MKLocalPointsOfInterestRequest(center: center, radius: 2000)
         let search = MKLocalSearch(request: request)
-        self.search = search
+        activeSearches.append(search)
         search.start { [weak self] response, error in
-            guard let self = self else { return }
+            guard let self = self, self.requestGeneration == generation else { return }
+            if error != nil {
+                // 附近兴趣点接口在国内常返回解析失败（MKErrorDomain error 5），
+                // 改用关键字搜索兜底；转圈保持到兜底出结果
+                self.loadNearbyFallback(center: center, generation: generation)
+                return
+            }
             DispatchQueue.main.async {
                 self.isLoading = false
-                if let error = error {
-                    self.errorMessage = error.localizedDescription
-                    return
-                }
                 self.places = (response?.mapItems ?? []).map { Self.place(from: $0, center: center) }
                     .sorted { $0.distance < $1.distance }
             }
         }
     }
 
+    /// 兜底：兴趣点接口失败时，用“公司 / 工厂”两个关键字在附近各搜一遍再合并去重
+    private func loadNearbyFallback(center: CLLocationCoordinate2D, generation: Int) {
+        let group = DispatchGroup()
+        var merged: [Place] = []
+        for query in ["公司", "工厂"] {
+            group.enter()
+            let request = MKLocalSearch.Request()
+            request.naturalLanguageQuery = query
+            request.region = MKCoordinateRegion(center: center, latitudinalMeters: 2000, longitudinalMeters: 2000)
+            request.resultTypes = [.pointOfInterest, .address]
+            let search = MKLocalSearch(request: request)
+            activeSearches.append(search)
+            search.start { [weak self] response, error in
+                guard let self = self else { group.leave(); return }
+                let found = (response?.mapItems ?? []).map { Self.place(from: $0, center: center) }
+                DispatchQueue.main.async {
+                    if self.requestGeneration == generation {
+                        merged.append(contentsOf: found)
+                    }
+                    group.leave()
+                }
+            }
+        }
+        group.notify(queue: .main) { [weak self] in
+            guard let self = self, self.requestGeneration == generation else { return }
+            self.isLoading = false
+            var seen = Set<String>()
+            self.places = merged.filter { seen.insert($0.id).inserted }
+                .sorted { $0.distance < $1.distance }
+            if self.places.isEmpty {
+                self.errorMessage = "附近地点暂时加载不出来，请点刷新重试，或直接手动输入位置"
+            }
+        }
+    }
+
+    /// 把地图搜索的英文错误转成中文提示
+    static func friendlyErrorMessage(for error: Error) -> String {
+        let nsError = error as NSError
+        if nsError.domain == MKErrorDomain, let code = MKError.Code(rawValue: nsError.code) {
+            switch code {
+            case .decodingFailed: return "附近地点数据解析失败，地图服务可能暂时异常，请点刷新重试，或直接手动输入位置"
+            case .loadingThrottled: return "请求太频繁，请稍后再试"
+            case .serverFailure: return "地图服务器暂时不可用，请稍后重试"
+            case .placemarkNotFound: return "附近没有找到地点"
+            default: break
+            }
+        }
+        return "查找失败，请检查网络后点刷新重试"
+    }
+
     /// 关键字搜索附近地点（可搜到路名、门牌）；清空关键字回到推荐列表
     func search(query: String, center: CLLocationCoordinate2D) {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { loadNearby(center: center); return }
-        search?.cancel()
+        cancelActiveSearches()
+        requestGeneration += 1
+        let generation = requestGeneration
         isSearchMode = true
         errorMessage = nil
         isLoading = true
@@ -1713,13 +1776,13 @@ final class NearbyPlacePickerModel: ObservableObject {
         request.region = MKCoordinateRegion(center: center, latitudinalMeters: 2000, longitudinalMeters: 2000)
         request.resultTypes = [.pointOfInterest, .address]
         let search = MKLocalSearch(request: request)
-        self.search = search
+        activeSearches.append(search)
         search.start { [weak self] response, error in
-            guard let self = self else { return }
+            guard let self = self, self.requestGeneration == generation else { return }
             DispatchQueue.main.async {
                 self.isLoading = false
                 if let error = error {
-                    self.errorMessage = error.localizedDescription
+                    self.errorMessage = Self.friendlyErrorMessage(for: error)
                     return
                 }
                 self.places = (response?.mapItems ?? []).map { Self.place(from: $0, center: center) }
@@ -1851,7 +1914,7 @@ struct LocationPickerView: View {
                 Spacer()
             } else if let error = model.errorMessage {
                 Spacer()
-                Text("查找失败：\(error)")
+                Text(error)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
                     .padding()
