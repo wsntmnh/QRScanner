@@ -23,9 +23,14 @@
 2. **30 秒超时保护**：`beginUpdates()` 挂一个一次性 Timer，30 秒还没拿到好 fix
    就停，用当时最准的 fix；切后台时清掉 Timer，不会后台误触发把重开开关关掉。
    三个开定位的入口（startUpdating / 授权变化 / 回前台）统一走 `beginUpdates()`。
-3. **视频流限到 15fps**（QRScannerView.swift）：Vision 最多每 0.5 秒跑一次，
-   视频流没必要 30fps 全速送，`videoMinFrameDuration = 1/15`，帧回调量减半；
-   预览和硬件码检测走别的连接，不受影响。
+
+## 试过但没成的：视频流限 15fps
+
+本来想把 Vision 用的视频流限到 15fps（Vision 最多每 0.5 秒跑一次），但
+`AVCaptureConnection.videoMinFrameDuration` 在 iOS 上根本不可用（只有 macOS 有），
+构建直接报错；iOS 的替代 API 是设备级的 `activeVideoMinFrameDuration`，会把
+预览也拖到 15fps、画面发卡，得不偿失，就撤了。视频流现在仍是 30fps 送、
+1280×960、丢弃迟到帧，帧回调里 29/30 帧在节流判断处就直接返回，开销很小。
 
 ## 没动的东西
 
