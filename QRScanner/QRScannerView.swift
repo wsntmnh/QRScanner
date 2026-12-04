@@ -450,10 +450,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         }
     }
 
-    private func resetZoom(on device: AVCaptureDevice) {
-        applyZoom(1.0, on: device)
-    }
-
     // MARK: - 快门声音
     /// 使用系统相机快门音（ID 1108）。工程内并未附带自定义 shutter.wav，
     /// 原先“优先读 bundle 音频、失败再回落系统音”的分支永远走不到自定义音，已移除。
