@@ -69,11 +69,42 @@ struct ScanRecord: Identifiable, Codable, Equatable {
         let chars = Array(cleaned)
         guard chars.count >= 17 else { return nil }
         let banned: Set<Character> = ["I", "O", "Q"]
+        var first: String?
         for start in 0...(chars.count - 17) {
             let candidate = String(chars[start..<(start + 17)])
-            if !candidate.contains(where: { banned.contains($0) }) { return candidate }
+            guard !candidate.contains(where: { banned.contains($0) }) else { continue }
+            // 优先返回校验位正确的候选，避免长文本里第一个 17 位恰好是假 VIN
+            if isValidCheckDigit(candidate) { return candidate }
+            if first == nil { first = candidate }
         }
-        return nil
+        return first
+    }
+
+    /// 第 9 位校验位（与 VINOCR 保持一致的 GB 16735 / 北美规则）
+    static func isValidCheckDigit(_ vin: String) -> Bool {
+        let values: [Character: Int] = [
+            "A": 1, "B": 2, "C": 3, "D": 4, "E": 5, "F": 6, "G": 7, "H": 8,
+            "J": 1, "K": 2, "L": 3, "M": 4, "N": 5, "P": 7, "R": 9,
+            "S": 2, "T": 3, "U": 4, "V": 5, "W": 6, "X": 7, "Y": 8, "Z": 9
+        ]
+        let weights = [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2]
+        guard vin.count == 17 else { return false }
+        var sum = 0
+        for (index, ch) in vin.enumerated() {
+            let value: Int
+            if let digit = ch.wholeNumberValue {
+                value = digit
+            } else if let mapped = values[ch] {
+                value = mapped
+            } else {
+                return false
+            }
+            sum += value * weights[index]
+        }
+        let check = sum % 11
+        let expected = check == 10 ? "X" : String(check)
+        let checkIndex = vin.index(vin.startIndex, offsetBy: 8)
+        return String(vin[checkIndex]) == expected
     }
 
     /// 完整车架号判定：17 位、字母数字、不含 I/O/Q（VIN 规范禁用），统一转大写
