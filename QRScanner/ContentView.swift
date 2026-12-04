@@ -48,9 +48,6 @@ struct ContentView: View {
     @State private var manualFocus = false
     @State private var focusPosition: Double = 0.5
 
-    // 微距：占用超广角 + 焦距锁最近
-    @State private var isMacro = false
-
     // 启动兜底：相机长时间没起来时给出可操作的提示，而不是停在空白画面
     @State private var showBootFallback = false
 
@@ -78,7 +75,6 @@ struct ContentView: View {
                 handlePhotoCaptureFailed(message)
             }, resetFlag: $resetScanFlag, controller: $scannerController,
                lensTitles: $lensTitles, selectedLensIndex: $selectedLensIndex,
-               isMacroOn: $isMacro, manualFocusOn: $manualFocus, focusPosition: $focusPosition,
                scanRegion: $scanRegion,
                onZoomChanged: { value in zoom = value })
             .ignoresSafeArea()
@@ -210,13 +206,12 @@ struct ContentView: View {
                     .padding(.bottom, 10)
                 }
 
-                // 自动对焦 / 变焦 / 微距：三个按钮排成一行
+                // 自动对焦 / 变焦：两个按钮排成一行
                 HStack(spacing: 10) {
                     focusButton
 
                     if !lensTitles.isEmpty {
                         zoomPill
-                        macroButton
                     }
                 }
                 .padding(.bottom, 14)
@@ -717,7 +712,7 @@ struct ContentView: View {
             )
     }
 
-    /// 对焦方式按钮：自动 / 手动（与变焦、微距同高同一行）
+    /// 对焦方式按钮：自动 / 手动（与变焦同高同一行）
     private var focusButton: some View {
         Button {
             if manualFocus {
@@ -743,30 +738,6 @@ struct ContentView: View {
             .padding(.horizontal, 12)
             .frame(height: 38)
             .background(Capsule().fill(Color.black.opacity(manualFocus ? 0.6 : 0.3)))
-        }
-    }
-
-    /// 微距按钮：切超广角 + 焦距锁最近
-    private var macroButton: some View {
-        Button {
-            if isMacro {
-                isMacro = false
-                scannerController?.setMacroMode(enabled: false)
-            } else {
-                guard let controller = scannerController, controller.hasMacroLens else {
-                    showError(message: "该设备没有超广角镜头，不支持微距")
-                    return
-                }
-                isMacro = true
-                controller.setMacroMode(enabled: true)
-            }
-        } label: {
-            Text("微距")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(isMacro ? .yellow : .white)
-                .padding(.horizontal, 12)
-                .frame(height: 38)
-                .background(Capsule().fill(Color.black.opacity(isMacro ? 0.6 : 0.3)))
         }
     }
 
@@ -2104,10 +2075,6 @@ struct ScannerWrapperView: UIViewControllerRepresentable {
     /// 镜头列表（0.5x / 1x / 3x…）、当前选中档位
     @Binding var lensTitles: [String]
     @Binding var selectedLensIndex: Int
-    /// 微距开关 / 对焦方式 / 手动焦距（微距会改动这三项，由控制器同步回来）
-    @Binding var isMacroOn: Bool
-    @Binding var manualFocusOn: Bool
-    @Binding var focusPosition: Double
     /// 取景框（视图坐标），相机层据此只在框内识别
     @Binding var scanRegion: CGRect
     var onZoomChanged: ((CGFloat) -> Void)?
@@ -2123,11 +2090,6 @@ struct ScannerWrapperView: UIViewControllerRepresentable {
         }
         vc.onZoomChanged = { value in
             onZoomChanged?(value)
-        }
-        vc.onMacroStateChanged = { macro, manual, pos in
-            isMacroOn = macro
-            manualFocusOn = manual
-            focusPosition = Double(pos)
         }
         DispatchQueue.main.async {
             controller = vc
