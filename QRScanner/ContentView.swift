@@ -8,6 +8,7 @@
 import SwiftUI
 import Photos
 import Vision
+import MapKit
 
 struct ContentView: View {
     /// 启动画面是否还在显示：期间不做任何识别
@@ -1288,6 +1289,7 @@ struct SettingsView: View {
     @ObservedObject private var historyManager = HistoryManager.shared
     @ObservedObject private var locationManager = LocationManager.shared
     @State private var showHistory = false
+    @State private var showLocationPicker = false
     @State private var selectedTab: SettingsTab = .scan
 
     /// 设置分栏
@@ -1529,10 +1531,11 @@ struct SettingsView: View {
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.trailing)
             }
-            NavigationLink {
+            Button("选择位置") {
+                showLocationPicker = true
+            }
+            .sheet(isPresented: $showLocationPicker) {
                 LocationPickerView()
-            } label: {
-                Text("选择位置")
             }
         } header: {
             Text("位置信息")
@@ -1643,84 +1646,353 @@ struct AboutSections: View {
     }
 }
 
-// MARK: - 选择位置（水印位置文字：自动定位 / 最近使用 / 手动输入）
+// MARK: - 附近地点搜索（MapKit：推荐用 MKLocalPointsOfInterestRequest，关键字用 MKLocalSearch）
+final class NearbyPlacePickerModel: ObservableObject {
+    struct Place: Identifiable {
+        let id: String          // 名字|纬度,经度，同一地点两次搜到能对应上
+        let name: String
+        let address: String     // 区 + 路 + 门牌，如“江宁区胜太西路66号”
+        let distance: CLLocationDistance
+        let coordinate: CLLocationCoordinate2D
+    }
+
+    @Published private(set) var places: [Place] = []
+    @Published private(set) var isLoading = false
+    @Published private(set) var errorMessage: String?
+    /// 当前是推荐列表还是关键字搜索结果
+    @Published private(set) var isSearchMode = false
+
+    private var search: MKLocalSearch?
+    private var lastCenter: CLLocationCoordinate2D?
+
+    /// 附近推荐地点：够准的坐标才搜；挪了 100 米以上、或还没结果时才重新搜
+    func loadNearbyIfNeeded(center: CLLocationCoordinate2D?) {
+        guard let center = center else { return }
+        if let last = lastCenter {
+            let moved = CLLocation(latitude: center.latitude, longitude: center.longitude)
+                .distance(from: CLLocation(latitude: last.latitude, longitude: last.longitude))
+            guard moved > 100 || places.isEmpty else { return }
+        }
+        loadNearby(center: center)
+    }
+
+    func loadNearby(center: CLLocationCoordinate2D) {
+        search?.cancel()
+        isSearchMode = false
+        errorMessage = nil
+        isLoading = true
+        lastCenter = center
+        let request = MKLocalPointsOfInterestRequest(center: center, radius: 2000)
+        let search = MKLocalSearch(request: request)
+        self.search = search
+        search.start { [weak self] response, error in
+            guard let self = self else { return }
+            DispatchQueue.main.async {
+                self.isLoading = false
+                if let error = error {
+                    self.errorMessage = error.localizedDescription
+                    return
+                }
+                self.places = (response?.mapItems ?? []).map { Self.place(from: $0, center: center) }
+                    .sorted { $0.distance < $1.distance }
+            }
+        }
+    }
+
+    /// 关键字搜索附近地点（可搜到路名、门牌）；清空关键字回到推荐列表
+    func search(query: String, center: CLLocationCoordinate2D) {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { loadNearby(center: center); return }
+        search?.cancel()
+        isSearchMode = true
+        errorMessage = nil
+        isLoading = true
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = text
+        request.region = MKCoordinateRegion(center: center, latitudinalMeters: 2000, longitudinalMeters: 2000)
+        request.resultTypes = [.pointOfInterest, .address]
+        let search = MKLocalSearch(request: request)
+        self.search = search
+        search.start { [weak self] response, error in
+            guard let self = self else { return }
+            DispatchQueue.main.async {
+                self.isLoading = false
+                if let error = error {
+                    self.errorMessage = error.localizedDescription
+                    return
+                }
+                self.places = (response?.mapItems ?? []).map { Self.place(from: $0, center: center) }
+                    .sorted { $0.distance < $1.distance }
+            }
+        }
+    }
+
+    private static func place(from item: MKMapItem, center: CLLocationCoordinate2D) -> Place {
+        let name = item.name ?? item.placemark.name ?? "未知地点"
+        let coord = item.placemark.coordinate
+        let distance = CLLocation(latitude: center.latitude, longitude: center.longitude)
+            .distance(from: CLLocation(latitude: coord.latitude, longitude: coord.longitude))
+        let id = "\(name)|\(coord.latitude),\(coord.longitude)"
+        return Place(id: id, name: name, address: addressLine(for: item.placemark), distance: distance, coordinate: coord)
+    }
+
+    /// 地址行：区 + 路 + 门牌，如“江宁区胜太西路66号”
+    private static func addressLine(for placemark: CLPlacemark) -> String {
+        var parts: [String] = []
+        if let sub = placemark.subLocality, !parts.contains(sub) { parts.append(sub) }
+        if let road = placemark.thoroughfare, !parts.contains(road) { parts.append(road) }
+        if let number = placemark.subThoroughfare { parts.append(number) }
+        if parts.isEmpty, let city = placemark.locality { parts.append(city) }
+        return parts.joined()
+    }
+}
+
+/// 距离显示：1000 米内写“258米”，以上写“1.2公里”
+private func distanceText(_ distance: CLLocationDistance) -> String {
+    if distance < 1000 { return "\(Int(distance))米" }
+    return String(format: "%.1f公里", distance / 1000)
+}
+
+// MARK: - 选择地点（按截图样式：顶部搜索 + 附近推荐列表 + 底部锁定/刷新/常去地点）
 struct LocationPickerView: View {
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var locationManager = LocationManager.shared
+    @StateObject private var model = NearbyPlacePickerModel()
     @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
     @State private var draft = ""
+    @State private var showFavoritesOnly = false
+
+    /// 是否已固定位置（手动选了地点/锁定了当前定位），固定后水印不再跟随自动定位
+    private var isLocked: Bool {
+        !settings.customLocationText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var visiblePlaces: [NearbyPlacePickerModel.Place] {
+        showFavoritesOnly ? model.places.filter { settings.isFavoritePlace($0.id) } : model.places
+    }
 
     var body: some View {
-        List {
-            Section {
-                if let address = locationManager.currentAddress {
-                    HStack {
-                        Text(address)
-                        Spacer(minLength: 8)
-                        if let accuracy = locationManager.currentAccuracy {
-                            Text("±\(Int(accuracy)) 米")
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                } else {
-                    Text(locationManager.isAuthorized ? "定位中…" : "未获得定位权限，请在系统设置中开启定位")
+        VStack(spacing: 0) {
+            // 标题 + 关闭
+            HStack {
+                Text("选择地点")
+                    .font(.headline)
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundColor(.primary)
+                        .padding(8)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal)
+            .padding(.top, 8)
+
+            // 当前市区 + 搜索
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(locationManager.currentArea ?? (locationManager.isAuthorized ? "定位中…" : "未定位"))
+                        .font(.headline)
+                    Text("当前定位区域")
+                        .font(.footnote)
                         .foregroundColor(.secondary)
                 }
-                Button("刷新定位") {
-                    locationManager.requestRefresh()
-                }
-                Button("使用自动定位") {
-                    settings.customLocationText = ""
-                    dismiss()
-                }
-            } header: {
-                Text("自动定位")
-            } footer: {
-                Text("自动定位会持续收最准的一次定位，精度在旁边显示。")
-            }
-
-            if !settings.recentLocations.isEmpty {
-                Section {
-                    ForEach(settings.recentLocations, id: \.self) { place in
-                        Button {
-                            settings.customLocationText = place
-                            settings.noteLocation(place)
-                            dismiss()
-                        } label: {
-                            Text(place)
-                                .foregroundColor(.primary)
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(.secondary)
+                    TextField("搜索附近地点", text: $query)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit { searchNearby() }
+                    if !query.isEmpty {
+                        Button { query = ""; reloadNearby() } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(.secondary)
                         }
+                        .buttonStyle(.plain)
                     }
-                } header: {
-                    Text("最近使用")
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(Color(uiColor: .secondarySystemBackground))
+                .cornerRadius(10)
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+
+            // 推荐 / 搜索结果 + 精度
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.isSearchMode ? "搜索结果" : "推荐")
+                        .font(.headline)
+                    Capsule()
+                        .fill(Color.blue)
+                        .frame(width: 28, height: 3)
+                }
+                Spacer()
+                if let accuracy = locationManager.currentAccuracy {
+                    Text("精度 ±\(Int(accuracy)) 米")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
                 }
             }
+            .padding(.horizontal)
+            .padding(.bottom, 4)
 
-            Section {
-                TextField("输入位置文字，如：一号库", text: $draft)
+            Divider()
+
+            // 地点列表
+            if model.isLoading {
+                Spacer()
+                ProgressView("正在查找附近地点…")
+                Spacer()
+            } else if let error = model.errorMessage {
+                Spacer()
+                Text("查找失败：\(error)")
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding()
+                Spacer()
+            } else if visiblePlaces.isEmpty {
+                Spacer()
+                Text(showFavoritesOnly ? "还没有常去地点，点右侧星标收藏" : (model.isSearchMode ? "没有搜到相关地点" : "附近没有找到地点"))
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding()
+                Spacer()
+            } else {
+                List {
+                    ForEach(visiblePlaces) { place in
+                        Button {
+                            settings.customLocationText = place.name
+                            settings.noteLocation(place.name)
+                        } label: {
+                            HStack(alignment: .top, spacing: 8) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(place.name)
+                                        .font(.headline)
+                                        .foregroundColor(.primary)
+                                        .lineLimit(1)
+                                    HStack(spacing: 0) {
+                                        if settings.isFavoritePlace(place.id) {
+                                            Text("常去地点 · ")
+                                                .foregroundColor(.blue)
+                                        }
+                                        Text(distanceText(place.distance) + (place.address.isEmpty ? "" : " · \(place.address)"))
+                                            .foregroundColor(.secondary)
+                                    }
+                                    .font(.subheadline)
+                                    .lineLimit(1)
+                                }
+                                Spacer(minLength: 8)
+                                if settings.customLocationText == place.name {
+                                    Image(systemName: "checkmark")
+                                        .foregroundColor(.blue)
+                                        .font(.body.weight(.semibold))
+                                }
+                                Button {
+                                    settings.toggleFavoritePlace(place.id)
+                                } label: {
+                                    Image(systemName: settings.isFavoritePlace(place.id) ? "star.fill" : "star")
+                                        .foregroundColor(settings.isFavoritePlace(place.id) ? .yellow : .secondary)
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .listStyle(.plain)
+            }
+
+            Divider()
+
+            // 手动输入：地图上没有的名字直接写
+            HStack(spacing: 8) {
+                TextField("手动输入位置，如：一号库", text: $draft)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                Button("使用此位置") {
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(Color(uiColor: .secondarySystemBackground))
+                    .cornerRadius(10)
+                Button("使用") {
                     let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !text.isEmpty else { return }
                     settings.customLocationText = text
                     settings.noteLocation(text)
-                    dismiss()
                 }
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            } header: {
-                Text("手动输入")
-            } footer: {
-                Text("设置后水印就用这行字，不再跟随自动定位；在「自动定位」里点“使用自动定位”可恢复。")
             }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+
+            Divider()
+
+            // 底部：锁定 / 刷新 / 常去地点
+            HStack {
+                Spacer()
+                bottomButton(icon: isLocked ? "lock.fill" : "lock", title: isLocked ? "已锁定" : "锁定", disabled: !isLocked && locationManager.currentAddress == nil) {
+                    if isLocked {
+                        settings.customLocationText = ""
+                    } else if let address = locationManager.currentAddress {
+                        settings.customLocationText = address
+                        settings.noteLocation(address)
+                    }
+                }
+                Spacer()
+                bottomButton(icon: "arrow.clockwise", title: "刷新", disabled: false) {
+                    locationManager.requestRefresh()
+                    if let center = locationManager.currentCoordinate {
+                        model.loadNearby(center: center)
+                    }
+                }
+                Spacer()
+                bottomButton(icon: showFavoritesOnly ? "star.fill" : "star", title: "常去地点", disabled: false) {
+                    showFavoritesOnly.toggle()
+                }
+                Spacer()
+            }
+            .padding(.vertical, 10)
+            .background(Color(uiColor: .systemBackground))
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle("选择位置")
-        .navigationBarTitleDisplayMode(.inline)
+        .presentationDetents([.large, .medium])
+        .presentationDragIndicator(.visible)
         .onAppear {
             draft = settings.customLocationText
             LocationManager.shared.startUpdating()
+            model.loadNearbyIfNeeded(center: locationManager.currentCoordinate)
         }
+        .onChange(of: locationManager.currentAddress) { _, _ in
+            model.loadNearbyIfNeeded(center: locationManager.currentCoordinate)
+        }
+    }
+
+    private func searchNearby() {
+        guard let center = locationManager.currentCoordinate else { return }
+        model.search(query: query, center: center)
+    }
+
+    private func reloadNearby() {
+        guard let center = locationManager.currentCoordinate else { return }
+        model.loadNearby(center: center)
+    }
+
+    private func bottomButton(icon: String, title: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.title3)
+                Text(title)
+                    .font(.footnote)
+            }
+            .foregroundColor(.primary)
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
     }
 }
 
