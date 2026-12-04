@@ -80,7 +80,7 @@ struct ScanRecord: Identifiable, Codable, Equatable {
         return first
     }
 
-    /// 第 9 位校验位（与 VINOCR 保持一致的 GB 16735 / 北美规则）
+    /// 第 9 位校验位（GB 16735 / 北美规则；唯一实现，VINOCR 共用）
     static func isValidCheckDigit(_ vin: String) -> Bool {
         let values: [Character: Int] = [
             "A": 1, "B": 2, "C": 3, "D": 4, "E": 5, "F": 6, "G": 7, "H": 8,
