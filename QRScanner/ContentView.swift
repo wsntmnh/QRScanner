@@ -12,6 +12,7 @@ import MapKit
 import Combine
 
 struct ContentView: View {
+    @Environment(\.scenePhase) private var scenePhase
     /// 启动画面是否还在显示：期间不做任何识别
     @StateObject private var settings = SettingsManager.shared
     @ObservedObject private var historyManager = HistoryManager.shared
@@ -536,18 +537,34 @@ struct ContentView: View {
                     isTorchOn = isOn
                 }
             }
-            // 若开启位置水印，进入应用即开始定位，保证扫码拍照时地址已就绪
-            if settings.showLocationInWatermark {
+            // 若开启位置水印且没有手动指定位置，进入应用即开始定位，保证扫码拍照时地址已就绪
+            if settings.showLocationInWatermark, settings.customLocationText.isEmpty {
                 LocationManager.shared.startUpdating()
             }
             scheduleBootCheck()
         }
         .onChange(of: settings.showLocationInWatermark) { _, isOn in
-            if isOn {
+            if isOn, settings.customLocationText.isEmpty {
                 LocationManager.shared.startUpdating()
             } else {
                 LocationManager.shared.stopUpdating()
             }
+        }
+        .onChange(of: settings.customLocationText) { _, text in
+            // 手动位置优先：选了地方就不用再开 GPS；清空后重新自动定位
+            if !text.isEmpty || !settings.showLocationInWatermark {
+                LocationManager.shared.stopUpdating()
+            } else {
+                LocationManager.shared.requestRefresh()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // 回到前台重新定位一次：GPS 拿到 10 米内的 fix 就会自动停，
+            // 中途换了场地（不同门店/停车场）时水印里的地址不会自己更新
+            guard phase == .active else { return }
+            guard settings.showLocationInWatermark,
+                  settings.customLocationText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            LocationManager.shared.startUpdating()
         }
         .onChange(of: settings.photoQuality) { _, _ in
             scannerController?.updateSessionPreset()
@@ -1667,6 +1684,12 @@ final class NearbyPlacePickerModel: ObservableObject {
     /// 请求代次：新的请求开始就 +1，旧请求的回调直接丢弃，避免刷新后旧结果覆盖新结果
     private var requestGeneration = 0
 
+    /// 给界面用的一句提示（未定位时点搜索也有反馈）
+    func showHint(_ text: String) {
+        isLoading = false
+        errorMessage = text
+    }
+
     private func cancelActiveSearches() {
         activeSearches.forEach { $0.cancel() }
         activeSearches.removeAll()
@@ -2034,12 +2057,21 @@ struct LocationPickerView: View {
     }
 
     private func searchNearby() {
-        guard let center = locationManager.currentCoordinate else { return }
+        guard let center = locationManager.currentCoordinate else {
+            // 还没拿到坐标就点了搜索：给个提示并催一次定位，别让按钮看起来没反应
+            LocationManager.shared.requestRefresh()
+            model.showHint("还在定位，请等几秒再搜索；也可以直接在下面手动输入位置")
+            return
+        }
         model.search(query: query, center: center)
     }
 
     private func reloadNearby() {
-        guard let center = locationManager.currentCoordinate else { return }
+        guard let center = locationManager.currentCoordinate else {
+            LocationManager.shared.requestRefresh()
+            model.showHint("还在定位，请等几秒再刷新；也可以直接在下面手动输入位置")
+            return
+        }
         model.loadNearby(center: center)
     }
 

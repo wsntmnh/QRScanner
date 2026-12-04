@@ -83,6 +83,9 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// 真正开定位的唯一入口：开硬件更新 + 挂 30 秒超时保护
     private func beginUpdates() {
         wantsUpdates = true
+        // 每次新开会话都清掉上一轮的"最准 fix"：换场地后新位置的精度通常不如上次驻点时好，
+        // 不清就会一直被精度比较挡掉，水印里的地址永远停在老地方
+        bestLocation = nil
         manager.startUpdatingLocation()
         updateStopTimer?.invalidate()
         updateStopTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
@@ -92,11 +95,15 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     /// 开始定位（已授权则直接更新，未授权则弹出系统授权请求）
     func startUpdating() {
-        if manager.authorizationStatus == .notDetermined {
+        // 先记下"要定位"：授权回调里靠它判断要不要真的开硬件，避免授权一变就无条件开 GPS
+        wantsUpdates = true
+        switch manager.authorizationStatus {
+        case .notDetermined:
             manager.requestWhenInUseAuthorization()
-        } else if manager.authorizationStatus == .authorizedWhenInUse
-                    || manager.authorizationStatus == .authorizedAlways {
+        case .authorizedWhenInUse, .authorizedAlways:
             beginUpdates()
+        default:
+            break
         }
     }
 
@@ -120,7 +127,8 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
         isAuthorized = status == .authorizedWhenInUse || status == .authorizedAlways
-        if isAuthorized {
+        // 只有确实调用过 startUpdating 才开硬件：否则 App 一启动就会白跑 30 秒 GPS
+        if isAuthorized, wantsUpdates {
             beginUpdates()
         }
     }
@@ -130,8 +138,11 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         // 只要新鲜、有效的 fix：缓存的旧位置（10 秒以上）和无效误差直接丢掉
         let age = -location.timestamp.timeIntervalSinceNow
         guard age <= 10, location.horizontalAccuracy >= 0 else { return }
-        // 只保留最准的一次；更差的 fix 不处理
-        if let best = bestLocation, location.horizontalAccuracy >= best.horizontalAccuracy { return }
+        // 只挑更准的 fix；但换了位置（移动 150 米以上）即使精度差一点也要收，否则会一直用老坐标
+        if let best = bestLocation {
+            let moved = location.distance(from: best)
+            if location.horizontalAccuracy >= best.horizontalAccuracy && moved < 150 { return }
+        }
         bestLocation = location
         currentAccuracy = location.horizontalAccuracy
         if location.horizontalAccuracy <= 100 {
