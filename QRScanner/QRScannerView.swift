@@ -85,20 +85,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         device?.isLockingFocusWithCustomLensPositionSupported ?? false
     }
 
-    // MARK: - 微距
-    /// 是否处于微距模式（占用超广角，焦距锁到最近，放大到接近 1x 视野）
-    private var isMacroMode = false
-    private var macroReturnIndex = 0
-    private var macroReturnManualFocus = false
-    private var macroReturnFocusPosition: Float = 0.5
-    /// 微距状态变化：(是否微距, 是否手动对焦, 手动焦距)
-    var onMacroStateChanged: ((Bool, Bool, Float) -> Void)?
-
-    /// 是否有超广角可以拍微距（超广角最近对焦距离约 2cm，主摄一般 10–15cm）
-    var hasMacroLens: Bool {
-        rearLenses.contains { $0.zoom < 0.9 }
-    }
-
     private let allSymbologies: [AVMetadataObject.ObjectType] = {
         var types: [AVMetadataObject.ObjectType] = [
             .qr, .aztec, .pdf417, .dataMatrix,
@@ -406,7 +392,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         applyFocusMode(on: device)
     }
 
-    /// 滑杆拖动：0 = 最近（微距）… 1 = 无穷远
+    /// 滑杆拖动：0 = 最近 … 1 = 无穷远
     func setManualFocusPosition(_ position: Float) {
         manualFocusPosition = min(max(position, 0), 1)
         guard isManualFocus, let device = device,
@@ -440,57 +426,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             device.unlockForConfiguration()
         } catch {
             dlog("设置对焦模式失败: \(error.localizedDescription)")
-        }
-    }
-
-    // MARK: - 微距控制
-    /// 开启：切超广角 + 焦距锁最近 + 放大到接近 1x 视野
-    /// 关闭：切回原镜头 + 变焦复位 + 恢复原来的对焦方式
-    func setMacroMode(enabled: Bool) {
-        guard enabled != isMacroMode else { return }
-
-        if enabled {
-            guard let index = rearLenses.firstIndex(where: { $0.zoom < 0.9 }) else {
-                // 没有超广角的机型（单摄/双摄无超广角）
-                DispatchQueue.main.async { [weak self] in
-                    self?.onMacroStateChanged?(false, self?.isManualFocus ?? false, self?.manualFocusPosition ?? 0.5)
-                }
-                return
-            }
-            let macro = rearLenses[index]
-            macroReturnIndex = currentRearIndex
-            macroReturnManualFocus = isManualFocus
-            macroReturnFocusPosition = manualFocusPosition
-            currentRearIndex = index
-            isMacroMode = true
-            // 焦距锁到最近段（超广角的最近对焦距离约 2cm）
-            manualFocusPosition = 0
-            isManualFocus = true
-            // 放大到接近 1x 视野：系统相机微距也是超广角裁切取景
-            let zoom = 1.0 / max(macro.zoom, 0.1)
-            switchCamera(to: macro.device) { [weak self] applied in
-                guard let self = self else { return }
-                self.applyZoom(zoom, on: applied)
-                self.applyFocusMode(on: applied)
-                DispatchQueue.main.async {
-                    self.onMacroStateChanged?(true, true, 0)
-                }
-            }
-        } else {
-            isMacroMode = false
-            guard macroReturnIndex >= 0, macroReturnIndex < rearLenses.count else { return }
-            let target = rearLenses[macroReturnIndex]
-            currentRearIndex = macroReturnIndex
-            manualFocusPosition = macroReturnFocusPosition
-            isManualFocus = macroReturnManualFocus
-            switchCamera(to: target.device) { [weak self] applied in
-                guard let self = self else { return }
-                self.resetZoom(on: applied)
-                self.applyFocusMode(on: applied)
-                DispatchQueue.main.async {
-                    self.onMacroStateChanged?(false, self.isManualFocus, self.manualFocusPosition)
-                }
-            }
         }
     }
 
