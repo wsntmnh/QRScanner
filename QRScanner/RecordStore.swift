@@ -60,6 +60,12 @@ final class RecordStore {
         sqlite3_exec(db, sql, nil, nil, nil)
     }
 
+    /// 返回 sqlite3_exec 是否成功，供事务提交/回滚判断用
+    private func execOK(_ sql: String) -> Bool {
+        guard let db else { return false }
+        return sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK
+    }
+
     // MARK: - 记录
 
     /// 读全表：与写入共用一条串行队列，保证同一时刻只有一个线程操作连接
@@ -100,11 +106,12 @@ final class RecordStore {
         queue.sync { self.insertSync(record) }
     }
 
-    func insertSync(_ record: ScanRecord) {
-        guard let db else { return }
+    @discardableResult
+    func insertSync(_ record: ScanRecord) -> Bool {
+        guard let db else { return false }
         let sql = "INSERT OR REPLACE INTO records(id, content, ts, source, symbology, direction) VALUES(?,?,?,?,?,?);"
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
         defer { sqlite3_finalize(stmt) }
         sqlite3_bind_text(stmt, 1, record.id.uuidString, -1, SQLITE_TRANSIENT)
         sqlite3_bind_text(stmt, 2, record.content, -1, SQLITE_TRANSIENT)
@@ -116,7 +123,7 @@ final class RecordStore {
         } else {
             sqlite3_bind_null(stmt, 6)
         }
-        sqlite3_step(stmt)
+        return sqlite3_step(stmt) == SQLITE_DONE
     }
 
     func updateDirection(id: UUID, direction: ScanRecord.VINDirection?) {
@@ -152,12 +159,24 @@ final class RecordStore {
     }
 
     /// 整表替换（首次从 UserDefaults 迁移、或从备份恢复时用）
+    /// 旧实现只 INSERT OR REPLACE、不删旧行，“替换”后旧记录仍在；且 BEGIN/COMMIT
+    /// 不检查返回值，中途失败也不会回滚，可能留下半张表。
     func replaceAll(_ records: [ScanRecord]) {
         queue.sync {
             guard self.db != nil else { return }
-            self.exec("BEGIN;")
-            for record in records { self.insertSync(record) }
-            self.exec("COMMIT;")
+            guard self.execOK("BEGIN IMMEDIATE;") else { return }
+            var ok = self.execOK("DELETE FROM records;")
+            if ok {
+                for record in records where ok {
+                    ok = self.insertSync(record)
+                }
+            }
+            if ok {
+                ok = self.execOK("COMMIT;")
+            }
+            if !ok {
+                self.exec("ROLLBACK;")
+            }
         }
     }
 
@@ -183,14 +202,25 @@ final class RecordStore {
     func saveBrandMap(_ map: [String: String]) {
         queue.sync {
             guard let db = self.db else { return }
-            self.exec("DELETE FROM brands;")
-            for (prefix, name) in map {
+            // 先 DELETE 再逐条 INSERT：中途失败必须回滚，否则品牌表会被清空且无法恢复
+            guard self.execOK("BEGIN IMMEDIATE;"), self.execOK("DELETE FROM brands;") else {
+                self.exec("ROLLBACK;")
+                return
+            }
+            var ok = true
+            for (prefix, name) in map where ok {
                 var stmt: OpaquePointer?
-                guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO brands(prefix, name) VALUES(?,?);", -1, &stmt, nil) == SQLITE_OK else { continue }
+                guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO brands(prefix, name) VALUES(?,?);", -1, &stmt, nil) == SQLITE_OK else { ok = false; continue }
                 sqlite3_bind_text(stmt, 1, prefix, -1, SQLITE_TRANSIENT)
                 sqlite3_bind_text(stmt, 2, name, -1, SQLITE_TRANSIENT)
-                sqlite3_step(stmt)
+                ok = sqlite3_step(stmt) == SQLITE_DONE
                 sqlite3_finalize(stmt)
+            }
+            if ok {
+                ok = self.execOK("COMMIT;")
+            }
+            if !ok {
+                self.exec("ROLLBACK;")
             }
         }
     }
