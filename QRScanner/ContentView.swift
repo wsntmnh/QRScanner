@@ -23,6 +23,7 @@ struct ContentView: View {
     @State private var scanFlash = false
     @State private var successMessage = ""
     @State private var resetScanFlag = false
+    @State private var isTorchOn = false
     @State private var scannerController: QRScannerViewController?
     @State private var showSettings = false
     @State private var lastScanSource: ScanRecord.ScanSource = .camera
@@ -216,7 +217,7 @@ struct ContentView: View {
                 }
                 .padding(.bottom, 14)
 
-                // 「历史」已移到设置页，底部只保留相册 / 拍照两个高频操作
+                // 「历史」已移到设置页，底部只保留相册 / 拍照 / 手电筒三个高频操作
                 HStack(spacing: 44) {
                     Button(action: {
                         showImagePicker = true
@@ -243,6 +244,21 @@ struct ContentView: View {
                                 .font(.system(size: 12, weight: .medium))
                         }
                         .foregroundColor(.white)
+                        .frame(width: 60, height: 60)
+                        .background(Color.black.opacity(0.5))
+                        .clipShape(Circle())
+                    }
+
+                    Button(action: {
+                        toggleTorch()
+                    }) {
+                        VStack(spacing: 6) {
+                            Image(systemName: isTorchOn ? "flashlight.on.fill" : "flashlight.off.fill")
+                                .font(.system(size: 22))
+                            Text(isTorchOn ? "关闭" : "手电筒")
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .foregroundColor(isTorchOn ? .yellow : .white)
                         .frame(width: 60, height: 60)
                         .background(Color.black.opacity(0.5))
                         .clipShape(Circle())
@@ -527,6 +543,12 @@ struct ContentView: View {
                 }
         )
         .onAppear {
+            // 手电筒状态完全由相机层通知驱动，保证与设备实际状态一致
+            NotificationCenter.default.addObserver(forName: QRScannerViewController.torchStateDidChangeNotification, object: nil, queue: .main) { notification in
+                if let isOn = notification.userInfo?["isOn"] as? Bool {
+                    isTorchOn = isOn
+                }
+            }
             // 若开启位置水印，进入应用即开始定位，保证扫码拍照时地址已就绪
             if settings.showLocationInWatermark {
                 LocationManager.shared.startUpdating()
@@ -1014,6 +1036,15 @@ struct ContentView: View {
         fullPhotoImage = nil
         }
         resetScanFlag = true
+    }
+
+    // MARK: - 手电筒
+    private func toggleTorch() {
+        guard let controller = scannerController else { return }
+        let success = controller.toggleTorch()
+        if !success {
+            showError(message: "当前设备不支持手电筒")
+        }
     }
 
     // MARK: - 手动拍照（无需扫码，直接拍摄水印照片）
