@@ -21,7 +21,6 @@ class SettingsManager: ObservableObject {
     private let watermarkFontSizeKey = "watermark_font_size"
     private let showLocationInWatermarkKey = "show_location_in_watermark"
     private let customLocationTextKey = "custom_location_text"
-    private let recentLocationsKey = "recent_locations"
     private let favoritePlaceIDsKey = "favorite_place_ids"
     private let watermarkColorKey = "watermark_color_key"
     private let watermarkFontScaleKey = "watermark_font_scale"
@@ -205,9 +204,6 @@ class SettingsManager: ObservableObject {
             UserDefaults.standard.set(customLocationText, forKey: customLocationTextKey)
         }
     }
-
-    /// 最近用过的位置文字（最近 5 条），供「选择位置」里快速选用；不进备份文件
-    @Published private(set) var recentLocations: [String] = []
     
     /// ✅ 水印文字颜色
     @Published var watermarkColor: WatermarkColor {
@@ -328,16 +324,6 @@ class SettingsManager: ObservableObject {
         return LocationManager.shared.currentAddress
     }
 
-    /// 记一次用过的位置（最近 5 条，去重，新的排前面），供「选择位置」里快速选用
-    func noteLocation(_ place: String) {
-        let text = place.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        var list = recentLocations.filter { $0 != text }
-        list.insert(text, at: 0)
-        recentLocations = Array(list.prefix(5))
-        UserDefaults.standard.set(recentLocations, forKey: recentLocationsKey)
-    }
-
     /// 收藏的地点 id（常去地点），存“名字|纬度,经度”；不进备份文件
     @Published private(set) var favoritePlaceIDs: [String] = []
 
@@ -375,7 +361,6 @@ class SettingsManager: ObservableObject {
 
         self.showLocationInWatermark = UserDefaults.standard.object(forKey: showLocationInWatermarkKey) as? Bool ?? false
         self.customLocationText = UserDefaults.standard.string(forKey: customLocationTextKey) ?? ""
-        self.recentLocations = UserDefaults.standard.stringArray(forKey: recentLocationsKey) ?? []
         self.favoritePlaceIDs = UserDefaults.standard.stringArray(forKey: favoritePlaceIDsKey) ?? []
         
         // ✅ 读取保存的水印颜色，默认白色
