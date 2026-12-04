@@ -1749,7 +1749,9 @@ final class NearbyPlacePickerModel: ObservableObject {
     /// 把地图搜索的英文错误转成中文提示
     static func friendlyErrorMessage(for error: Error) -> String {
         let nsError = error as NSError
-        if nsError.domain == MKErrorDomain, let code = MKError.Code(rawValue: nsError.code) {
+        // MKError.Code 的 rawValue 是 UInt，NSError.code 是 Int，先保证非负再转
+        if nsError.domain == MKErrorDomain, nsError.code >= 0,
+           let code = MKError.Code(rawValue: UInt(nsError.code)) {
             switch code {
             case .decodingFailed: return "附近地点数据解析失败，地图服务可能暂时异常，请点刷新重试，或直接手动输入位置"
             case .loadingThrottled: return "请求太频繁，请稍后再试"
