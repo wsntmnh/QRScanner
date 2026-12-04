@@ -1286,6 +1286,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var historyManager = HistoryManager.shared
+    @ObservedObject private var locationManager = LocationManager.shared
     @State private var showHistory = false
     @State private var selectedTab: SettingsTab = .scan
 
@@ -1521,6 +1522,18 @@ struct SettingsView: View {
             Toggle(isOn: $settings.showLocationInWatermark) {
                 row("水印显示位置信息", "在照片水印中附加当前位置，需定位权限")
             }
+            HStack {
+                Text("水印位置")
+                Spacer(minLength: 8)
+                Text(effectiveLocationSummary)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.trailing)
+            }
+            NavigationLink {
+                LocationPickerView()
+            } label: {
+                Text("选择位置")
+            }
         } header: {
             Text("位置信息")
         } footer: {
@@ -1579,6 +1592,12 @@ struct SettingsView: View {
         let n = historyManager.records.count
         return n == 0 ? "暂无记录" : "共 \(n) 条"
     }
+
+    /// 水印实际用的位置文字（手动选的优先，否则自动定位；还没定位到显示状态）
+    private var effectiveLocationSummary: String {
+        if let text = settings.watermarkLocationText, !text.isEmpty { return text }
+        return locationManager.isAuthorized ? "定位中…" : "未获得定位权限"
+    }
 }
 
 /// App 版本号（设置「关于」入口行与关于页共用）
@@ -1620,6 +1639,87 @@ struct AboutSections: View {
             }
         } header: {
             Text("关于")
+        }
+    }
+}
+
+// MARK: - 选择位置（水印位置文字：自动定位 / 最近使用 / 手动输入）
+struct LocationPickerView: View {
+    @ObservedObject private var settings = SettingsManager.shared
+    @ObservedObject private var locationManager = LocationManager.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft = ""
+
+    var body: some View {
+        List {
+            Section {
+                if let address = locationManager.currentAddress {
+                    HStack {
+                        Text(address)
+                        Spacer(minLength: 8)
+                        if let accuracy = locationManager.currentAccuracy {
+                            Text("±\(Int(accuracy)) 米")
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                } else {
+                    Text(locationManager.isAuthorized ? "定位中…" : "未获得定位权限，请在系统设置中开启定位")
+                        .foregroundColor(.secondary)
+                }
+                Button("刷新定位") {
+                    locationManager.requestRefresh()
+                }
+                Button("使用自动定位") {
+                    settings.customLocationText = ""
+                    dismiss()
+                }
+            } header: {
+                Text("自动定位")
+            } footer: {
+                Text("自动定位会持续收最准的一次定位，精度在旁边显示。")
+            }
+
+            if !settings.recentLocations.isEmpty {
+                Section {
+                    ForEach(settings.recentLocations, id: \.self) { place in
+                        Button {
+                            settings.customLocationText = place
+                            settings.noteLocation(place)
+                            dismiss()
+                        } label: {
+                            Text(place)
+                                .foregroundColor(.primary)
+                        }
+                    }
+                } header: {
+                    Text("最近使用")
+                }
+            }
+
+            Section {
+                TextField("输入位置文字，如：一号库", text: $draft)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("使用此位置") {
+                    let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !text.isEmpty else { return }
+                    settings.customLocationText = text
+                    settings.noteLocation(text)
+                    dismiss()
+                }
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            } header: {
+                Text("手动输入")
+            } footer: {
+                Text("设置后水印就用这行字，不再跟随自动定位；在「自动定位」里点“使用自动定位”可恢复。")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("选择位置")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            draft = settings.customLocationText
+            LocationManager.shared.startUpdating()
         }
     }
 }
