@@ -1140,8 +1140,9 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         let watermarkY = size.height - watermarkHeight - bottomMargin
         let watermarkRect = CGRect(x: watermarkX, y: watermarkY, width: watermarkWidth, height: watermarkHeight)
 
-        // 底框加深（0.55 → 0.72）：照片再亮，字也贴在均匀的深底上才清楚
-        context.setFillColor(UIColor.black.withAlphaComponent(0.72).cgColor)
+        // 底框保持半透明（0.45），不挡住后面的照片内容；
+        // 字清楚靠不描边 + 不透明字色 + 位置行加粗，不靠加深底框
+        context.setFillColor(UIColor.black.withAlphaComponent(0.45).cgColor)
         let path = UIBezierPath(roundedRect: watermarkRect, cornerRadius: 10 * textScale)
         context.addPath(path.cgPath)
         context.fillPath()
