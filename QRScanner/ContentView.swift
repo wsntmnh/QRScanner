@@ -1552,23 +1552,16 @@ struct SettingsView: View {
         DataExportView()
 
         Section {
-            LabeledContent("版本", value: appVersionText)
-            LabeledContent("作者", value: "史冬亮")
-            Button {
-                if let url = URL(string: "mailto:36882323@qq.com") {
-                    UIApplication.shared.open(url)
-                }
+            NavigationLink {
+                AboutView()
             } label: {
                 HStack {
-                    Text("邮箱")
-                        .foregroundColor(.primary)
+                    Text("关于")
                     Spacer(minLength: 8)
-                    Text("36882323@qq.com")
+                    Text(appVersionText)
                         .foregroundColor(.secondary)
                 }
             }
-        } header: {
-            Text("关于")
         }
     }
 
@@ -1592,15 +1585,46 @@ struct SettingsView: View {
         }
     }
 
-    private var appVersionText: String {
-        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
-        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
-        return b.isEmpty ? v : "\(v)（\(b)）"
-    }
-
     private var historySummary: String {
         let n = historyManager.records.count
         return n == 0 ? "暂无记录" : "共 \(n) 条"
+    }
+}
+
+/// App 版本号（设置「关于」入口行与关于页共用）
+fileprivate var appVersionText: String {
+    let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
+    let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+    return b.isEmpty ? v : "\(v)（\(b)）"
+}
+
+// MARK: - 关于页面（单独一页）
+struct AboutView: View {
+    var body: some View {
+        List {
+            Section {
+                LabeledContent("版本", value: appVersionText)
+                LabeledContent("作者", value: "史冬亮")
+                Button {
+                    if let url = URL(string: "mailto:36882323@qq.com") {
+                        UIApplication.shared.open(url)
+                    }
+                } label: {
+                    HStack {
+                        Text("邮箱")
+                            .foregroundColor(.primary)
+                        Spacer(minLength: 8)
+                        Text("36882323@qq.com")
+                            .foregroundColor(.secondary)
+                    }
+                }
+            } header: {
+                Text("关于")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("关于")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
