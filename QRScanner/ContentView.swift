@@ -23,7 +23,6 @@ struct ContentView: View {
     @State private var scanFlash = false
     @State private var successMessage = ""
     @State private var resetScanFlag = false
-    @State private var isTorchOn = false
     @State private var scannerController: QRScannerViewController?
     @State private var showSettings = false
     @State private var lastScanSource: ScanRecord.ScanSource = .camera
@@ -129,17 +128,17 @@ struct ContentView: View {
                     .padding(.top, 12)
                     .padding(.leading, 16)
                     Spacer()
-                    // 手电筒模式开关：点一下在手动/自动之间切，模式存在设置里
+                    // 闪光灯开关（和手机相机一样）：点一下循环 自动 → 开 → 关
                     Button(action: {
-                        settings.torchMode = settings.torchMode == .auto ? .manual : .auto
+                        settings.flashMode = settings.flashMode.next
                     }) {
                         HStack(spacing: 5) {
-                            Image(systemName: settings.torchMode == .auto ? "flashlight.on.fill" : "flashlight.off.fill")
+                            Image(systemName: settings.flashMode == .off ? "bolt.slash.fill" : "bolt.fill")
                                 .font(.system(size: 12))
-                            Text(settings.torchMode == .auto ? "自动" : "手动")
+                            Text(settings.flashMode.rawValue)
                                 .font(.system(size: 13, weight: .semibold))
                         }
-                        .foregroundColor(settings.torchMode == .auto ? .yellow : .white)
+                        .foregroundColor(settings.flashMode == .on ? .yellow : .white)
                         .padding(.horizontal, 12)
                         .frame(height: 36)
                         .background(Color.black.opacity(0.4))
@@ -222,7 +221,7 @@ struct ContentView: View {
                 }
                 .padding(.bottom, 14)
 
-                // 「历史」已移到设置页，底部只保留相册 / 拍照 / 手电筒三个高频操作
+                // 「历史」已移到设置页，底部只保留相册 / 拍照两个高频操作
                 HStack(spacing: 44) {
                     Button(action: {
                         showImagePicker = true
@@ -249,21 +248,6 @@ struct ContentView: View {
                                 .font(.system(size: 12, weight: .medium))
                         }
                         .foregroundColor(.white)
-                        .frame(width: 60, height: 60)
-                        .background(Color.black.opacity(0.5))
-                        .clipShape(Circle())
-                    }
-
-                    Button(action: {
-                        toggleTorch()
-                    }) {
-                        VStack(spacing: 6) {
-                            Image(systemName: isTorchOn ? "flashlight.on.fill" : "flashlight.off.fill")
-                                .font(.system(size: 22))
-                            Text(isTorchOn ? "关闭" : "手电筒")
-                                .font(.system(size: 12, weight: .medium))
-                        }
-                        .foregroundColor(isTorchOn ? .yellow : .white)
                         .frame(width: 60, height: 60)
                         .background(Color.black.opacity(0.5))
                         .clipShape(Circle())
@@ -548,12 +532,6 @@ struct ContentView: View {
                 }
         )
         .onAppear {
-            // 手电筒状态完全由相机层通知驱动，保证与设备实际状态一致
-            NotificationCenter.default.addObserver(forName: QRScannerViewController.torchStateDidChangeNotification, object: nil, queue: .main) { notification in
-                if let isOn = notification.userInfo?["isOn"] as? Bool {
-                    isTorchOn = isOn
-                }
-            }
             // 若开启位置水印，进入应用即开始定位，保证扫码拍照时地址已就绪
             if settings.showLocationInWatermark {
                 LocationManager.shared.startUpdating()
@@ -566,9 +544,6 @@ struct ContentView: View {
             } else {
                 LocationManager.shared.stopUpdating()
             }
-        }
-        .onChange(of: settings.torchMode) { _, _ in
-            scannerController?.torchModeDidChange()
         }
         .onChange(of: settings.photoQuality) { _, _ in
             scannerController?.updateSessionPreset()
@@ -1083,16 +1058,6 @@ struct ContentView: View {
         controller.capturePhoto(playSound: settings.playShutterSound, watermarkContent: nil)
     }
 
-    // MARK: - 手电筒
-    private func toggleTorch() {
-        guard let controller = scannerController else { return }
-        // 开关逻辑在相机层：手动模式直接开关，自动模式下点按是手动覆盖
-        let success = controller.toggleTorch()
-        if !success {
-            showError(message: "当前设备不支持手电筒")
-        }
-    }
-
     private func processImage(_ image: UIImage) {
         guard let cgImage = image.cgImage else {
             showError(message: "无法读取图片")
@@ -1384,22 +1349,6 @@ struct SettingsView: View {
             Text("识别规则")
         } footer: {
             Text("关闭后只识别以 L 开头的 17 位车架号，其他码静默忽略，不弹结果、不自动拍照。")
-        }
-
-        Section {
-            Picker("手电筒", selection: $settings.torchMode) {
-                ForEach(SettingsManager.TorchMode.allCases) { mode in
-                    Text(mode.rawValue).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-            Text(settings.torchMode.description)
-                .font(.footnote)
-                .foregroundColor(.secondary)
-        } header: {
-            Text("手电筒")
-        } footer: {
-            Text("自动：天黑自动开灯，天亮自动关灯；底部按钮点一下是手动覆盖，下次天黑/天亮切换时自动接管。")
         }
 
         Section {
