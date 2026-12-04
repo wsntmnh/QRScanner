@@ -1,6 +1,6 @@
 QRScanner（扫码 · 车架号台账）iOS 源码
 ====================================
-版本：2.6.9 build 395（水印文字更清楚，见 WATERMARK-CLARITY-2.6.9.md）
+版本：2.6.10 build 396（修复地点搜索 MKErrorDomain error 5，见 LOCATION-SEARCH-FIX-2.6.10.md）
 
 内容
 - QRScanner.xcodeproj      Xcode 工程
