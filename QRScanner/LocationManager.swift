@@ -24,6 +24,10 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var isAuthorized = false
     /// 最近一次 fix 的误差半径（米），界面显示“精度 ±X 米”用
     @Published private(set) var currentAccuracy: CLLocationAccuracy?
+    /// 最近一次够准的 fix 的坐标（误差 ≤100 米才更新），地点搜索以它为中心
+    @Published private(set) var currentCoordinate: CLLocationCoordinate2D?
+    /// 当前市区，如“南京市江宁区”（取自最近一次反解析的地标）
+    @Published private(set) var currentArea: String?
 
     /// 目前收到的最准的一次 fix；只保留更准的，旧的、粗的直接丢掉
     private var bestLocation: CLLocation?
@@ -115,6 +119,9 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         if let best = bestLocation, location.horizontalAccuracy >= best.horizontalAccuracy { return }
         bestLocation = location
         currentAccuracy = location.horizontalAccuracy
+        if location.horizontalAccuracy <= 100 {
+            currentCoordinate = location.coordinate
+        }
 
         // 误差大于 100 米的 fix 不值得反解析（基站/粗定位），等更准的
         guard location.horizontalAccuracy <= 100 else { return }
@@ -148,9 +155,18 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             self.bestGeocodedAccuracy = location.horizontalAccuracy
             DispatchQueue.main.async {
                 self.currentAddress = address
+                self.currentArea = Self.areaText(placemark)
                 SettingsManager.shared.noteLocation(address)
             }
         }
+    }
+
+    /// 市区文字：市 + 区，如“南京市江宁区”
+    private static func areaText(_ placemark: CLPlacemark) -> String? {
+        let city = placemark.locality ?? placemark.administrativeArea ?? ""
+        let district = placemark.subLocality ?? ""
+        let text = city + district
+        return text.isEmpty ? nil : text
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
