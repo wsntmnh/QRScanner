@@ -1588,7 +1588,7 @@ fileprivate var appVersionText: String {
     return b.isEmpty ? v : "\(v)（\(b)）"
 }
 
-// MARK: - 关于分栏内容（版本 / 作者 / 邮箱）
+// MARK: - 关于分栏内容（版本 / 作者 / 邮箱 / 功能）
 struct AboutSections: View {
     var body: some View {
         Section {
@@ -1609,6 +1609,17 @@ struct AboutSections: View {
             }
         } header: {
             Text("关于")
+        }
+
+        Section {
+            Text("扫码识别：二维码、条形码、车架号钢印三通道识别")
+            Text("出入台账：入库、出库、移库、电检、维护方向管理")
+            Text("拍照水印：照片自动叠加时间、车架号与位置水印")
+            Text("历史记录：搜索、筛选，导出 TXT / CSV / JSON")
+            Text("备份恢复：整库 JSON 备份，换机可恢复")
+            Text("品牌前缀：按车架号前缀对照品牌")
+        } header: {
+            Text("功能")
         }
     }
 }
