@@ -1,6 +1,6 @@
 QRScanner（扫码 · 车架号台账）iOS 源码
 ====================================
-版本：2.6.7 build 393（定位更准 + 可选择位置，见 LOCATION-2.6.7.md）
+版本：2.6.8 build 394（按截图改成选择地点页，见 LOCATION-PICKER-2.6.8.md）
 
 内容
 - QRScanner.xcodeproj      Xcode 工程
