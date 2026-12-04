@@ -9,6 +9,7 @@ import SwiftUI
 import Photos
 import Vision
 import MapKit
+import Combine
 
 struct ContentView: View {
     /// 启动画面是否还在显示：期间不做任何识别
