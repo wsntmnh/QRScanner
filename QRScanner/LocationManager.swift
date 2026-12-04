@@ -4,7 +4,7 @@
 //
 //  功能: 获取当前位置并反解析为地址文字，供拍照水印使用。
 //  说明: 首次使用会请求"使用期间"定位权限；只收新鲜、误差小的 fix，
-//  准了 10 米以上才重新反解析；解析到的地址会记下来，供「选择位置」里快速选用。
+//  准了 10 米以上才重新反解析。
 //
 
 import Foundation
@@ -156,7 +156,6 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             DispatchQueue.main.async {
                 self.currentAddress = address
                 self.currentArea = Self.areaText(placemark)
-                SettingsManager.shared.noteLocation(address)
             }
         }
     }
