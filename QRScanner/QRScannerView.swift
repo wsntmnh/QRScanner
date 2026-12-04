@@ -82,6 +82,12 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     private var focusApplyWorkItem: DispatchWorkItem?
     /// 拍照前等对焦的代次：新的拍照请求会让旧的等待链过期，避免连拍两张
     private var focusWaitGeneration = 0
+    /// 手电筒自动模式：上次亮度判断（true = 暗），带回差防闪烁
+    private var lastTorchDarkState: Bool?
+    /// 手动覆盖：自动模式下用户点了手电筒按钮，强制开/关，直到亮度状态翻转才解除
+    private var torchManualOverride: Bool?
+    /// 上次亮度检查时间（最多每 1 秒查一次）
+    private var lastTorchCheckDate = Date.distantPast
 
     /// 当前设备是否支持自定义焦距锁定（绝大多数 iPhone 支持，少数外接/老设备不支持）
     var supportsManualFocus: Bool {
@@ -541,6 +547,53 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         applyZoom(1.0, on: device)
     }
 
+    /// 底部手电筒按钮：手动模式直接开关；自动模式下点按是手动覆盖（强制开/关），
+    /// 直到亮度状态翻转才解除覆盖、自动接管
+    func toggleTorch() -> Bool {
+        guard let device = device, device.hasTorch else { return false }
+        let newOn = device.torchMode == .off
+        if SettingsManager.shared.torchMode == .auto {
+            torchManualOverride = newOn
+        }
+        return setTorch(on: newOn)
+    }
+
+    /// 设置里切换了手电筒模式：清掉手动覆盖和上次亮度状态，自动模式重新判断
+    func torchModeDidChange() {
+        torchManualOverride = nil
+        lastTorchDarkState = nil
+    }
+
+    /// 自动手电：按感光度（ISO）判断亮暗，带回差防闪烁。
+    /// 只在 torchMode == .auto 时生效；手动模式下什么都不做。
+    private func updateTorchForBrightnessIfNeeded() {
+        guard SettingsManager.shared.torchMode == .auto else { return }
+        let now = Date()
+        guard now.timeIntervalSince(lastTorchCheckDate) >= 1.0 else { return }
+        lastTorchCheckDate = now
+        guard let device else { return }
+        // 回差：ISO ≥ 640 判暗开灯，ISO ≤ 320 判亮关灯，中间保持原状不抖动
+        let dark: Bool?
+        if device.iso >= 640 {
+            dark = true
+        } else if device.iso <= 320 {
+            dark = false
+        } else {
+            dark = nil
+        }
+        guard let dark else { return }
+        // 亮度状态翻转时解除手动覆盖，自动接管
+        if lastTorchDarkState != dark {
+            lastTorchDarkState = dark
+            torchManualOverride = nil
+        }
+        guard torchManualOverride == nil else { return }
+        // 只在状态不一致时才调灯，避免每秒发通知刷 UI
+        if (device.torchMode != .off) != dark {
+            _ = setTorch(on: dark)
+        }
+    }
+
     // MARK: - 手电筒控制
     @discardableResult
     func setTorch(on: Bool) -> Bool {
@@ -729,6 +782,10 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     // MARK: - 视频帧回调：Vision 兜底识别（一维码优先）
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard output === videoDataOutput else { return }
+
+        // 手电筒自动模式：每 1 秒按感光值判断一次亮度，天黑开灯、天亮关灯；
+        // 放在识别状态判断前面，扫完冷却期、弹结果时也照常判断
+        updateTorchForBrightnessIfNeeded()
 
         // 启动页期间 / 正在处理一次识别 / 还在冷却期，就跳过这一帧
         scanLock.lock()
@@ -1021,9 +1078,16 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
     private func takePhotoNow(photoOutput: AVCapturePhotoOutput) {
         let settings = AVCapturePhotoSettings()
-        // 无闪光灯的机型/前置镜头直接赋 .auto 会抛异常，必须先判断能力
-        if photoOutput.supportedFlashModes.contains(.auto) {
-            settings.flashMode = .auto
+        // 闪光灯按设置里的模式来（自动/开/关）；无闪光灯的机型/前置镜头直接赋 .auto 会抛异常，
+        // 必须先判断能力，不支持的档位就不设（保持系统默认）
+        let desiredFlash: AVCaptureDevice.FlashMode
+        switch SettingsManager.shared.flashMode {
+        case .auto: desiredFlash = .auto
+        case .on: desiredFlash = .on
+        case .off: desiredFlash = .off
+        }
+        if photoOutput.supportedFlashModes.contains(desiredFlash) {
+            settings.flashMode = desiredFlash
         }
         // 手持防抖：自动拍一张最稳的，抵消手抖造成的糊
         if photoOutput.isStillImageStabilizationSupported {
