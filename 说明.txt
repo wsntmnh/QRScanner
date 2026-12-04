@@ -1,6 +1,6 @@
 QRScanner（扫码 · 车架号台账）iOS 源码
 ====================================
-版本：2.5.3 build 383（扫描界面轻量打磨，见 SCAN-OPTIMIZATION-2.5.3.md）
+版本：2.5.4 build 384（数据页内嵌到数据分栏，见 DATA-INLINE-2.5.4.md）
 
 内容
 - QRScanner.xcodeproj      Xcode 工程
