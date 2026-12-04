@@ -1,6 +1,6 @@
 QRScanner（扫码 · 车架号台账）iOS 源码
 ====================================
-版本：2.7.1 build 398（水印底框改回半透明，见 WATERMARK-BACKGROUND-2.7.1.md）
+版本：2.7.2 build 399（耗电优化正式版，见 BATTERY-2.7.2.md）
 
 内容
 - QRScanner.xcodeproj      Xcode 工程
