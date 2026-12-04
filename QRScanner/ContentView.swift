@@ -1313,6 +1313,20 @@ struct SettingsView: View {
 
                 List {
                     tabContent
+
+                    // 关于在设置里单独列一项，不属于任何分栏
+                    Section {
+                        NavigationLink {
+                            AboutView()
+                        } label: {
+                            HStack {
+                                Text("关于")
+                                Spacer(minLength: 8)
+                                Text(appVersionText)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    }
                 }
                 .listStyle(.insetGrouped)
             }
@@ -1550,19 +1564,6 @@ struct SettingsView: View {
 
         // 数据页直接嵌在「数据」分栏下面，不再点进新页面
         DataExportView()
-
-        Section {
-            NavigationLink {
-                AboutView()
-            } label: {
-                HStack {
-                    Text("关于")
-                    Spacer(minLength: 8)
-                    Text(appVersionText)
-                        .foregroundColor(.secondary)
-                }
-            }
-        }
     }
 
     /// ColorPicker 需要 Color 绑定，这里与存储的 16 进制互相转换
