@@ -1,6 +1,6 @@
 QRScanner（扫码 · 车架号台账）iOS 源码
 ====================================
-版本：2.7.2 build 399（耗电优化正式版，见 BATTERY-2.7.2.md）
+版本：2.7.3 build 400（车架号识别调快，见 VIN-SPEED-2.7.3.md）
 
 内容
 - QRScanner.xcodeproj      Xcode 工程
