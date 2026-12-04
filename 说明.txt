@@ -1,6 +1,6 @@
 QRScanner（扫码 · 车架号台账）iOS 源码
 ====================================
-版本：2.9.1 build 408（扫描界面加回手电筒开关，见 TORCH-BACK-2.9.1.md）
+版本：2.9.2 build 409（正式版：代码完整性复查，见 RELEASE-2.9.2.md）
 
 内容
 - QRScanner.xcodeproj      Xcode 工程
