@@ -3,7 +3,8 @@
 //  QRScanner
 //
 //  功能: 获取当前位置并反解析为地址文字，供拍照水印使用。
-//  说明: 首次使用会请求"使用期间"定位权限；地理编码结果做 60 秒节流，避免频繁请求。
+//  说明: 首次使用会请求"使用期间"定位权限；只收新鲜、误差小的 fix，
+//  准了 10 米以上才重新反解析；解析到的地址会记下来，供「选择位置」里快速选用。
 //
 
 import Foundation
@@ -18,7 +19,18 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var currentAddress: String?
 
     private let manager: CLLocationManager
-    private var lastGeocodeTime: Date?
+
+    /// 定位授权状态（供界面显示“定位中”还是“未获得权限”）
+    @Published private(set) var isAuthorized = false
+    /// 最近一次 fix 的误差半径（米），界面显示“精度 ±X 米”用
+    @Published private(set) var currentAccuracy: CLLocationAccuracy?
+
+    /// 目前收到的最准的一次 fix；只保留更准的，旧的、粗的直接丢掉
+    private var bestLocation: CLLocation?
+    /// 上次成功反解析时那次 fix 的误差；新的 fix 必须比它准 10 米以上才重新解析
+    private var bestGeocodedAccuracy: CLLocationAccuracy?
+    /// 上次发起反解析的时间（5 秒内不重复发起，除非准了 10 米以上）
+    private var lastGeocodeAttempt: Date?
 
     private override init() {
         self.manager = CLLocationManager()
@@ -26,12 +38,14 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         super.init()
         
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
-        // 只给照片水印写地址用，不需要米级追踪：
-        // 原来 distanceFilter 是默认值（不筛选），静止时 GPS 也一直工作，非常耗电
-        manager.distanceFilter = 500
+        // 水印位置要准：最高精度 + 不按距离筛选，静止时也要持续收 fix（精度是慢慢收敛的）；
+        // 定位只在扫码界面打开且位置水印开关打开时工作，退出即停
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.distanceFilter = kCLDistanceFilterNone
         manager.activityType = .other
-        manager.pausesLocationUpdatesAutomatically = true
+        manager.pausesLocationUpdatesAutomatically = false
+        isAuthorized = manager.authorizationStatus == .authorizedWhenInUse
+            || manager.authorizationStatus == .authorizedAlways
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(appDidEnterBackground),
@@ -73,23 +87,52 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         manager.stopUpdatingLocation()
     }
 
+    /// 强制重新定位：忘掉之前的最优 fix，下一次好 fix 立即重新解析（「选择位置」里的刷新用）
+    func requestRefresh() {
+        bestLocation = nil
+        bestGeocodedAccuracy = nil
+        lastGeocodeAttempt = nil
+        startUpdating()
+    }
+
     // MARK: - CLLocationManagerDelegate
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
-        if status == .authorizedWhenInUse || status == .authorizedAlways {
+        isAuthorized = status == .authorizedWhenInUse || status == .authorizedAlways
+        if isAuthorized {
             wantsUpdates = true
             manager.startUpdatingLocation()
         }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let location = locations.last, location.horizontalAccuracy >= 0 else { return }
+        guard let location = locations.last else { return }
+        // 只要新鲜、有效的 fix：缓存的旧位置（10 秒以上）和无效误差直接丢掉
+        let age = -location.timestamp.timeIntervalSinceNow
+        guard age <= 10, location.horizontalAccuracy >= 0 else { return }
+        // 只保留最准的一次；更差的 fix 不处理
+        if let best = bestLocation, location.horizontalAccuracy >= best.horizontalAccuracy { return }
+        bestLocation = location
+        currentAccuracy = location.horizontalAccuracy
 
-        // 节流：60 秒内位置变化不重复地理编码
-        if let last = lastGeocodeTime, Date().timeIntervalSince(last) < 60 { return }
-        lastGeocodeTime = Date()
+        // 误差大于 100 米的 fix 不值得反解析（基站/粗定位），等更准的
+        guard location.horizontalAccuracy <= 100 else { return }
+        // 首个可用 fix 立即解析；之后要么准了 10 米以上立即解析，要么 5 秒后有更准的再解析
+        let improved: Bool
+        if let last = bestGeocodedAccuracy {
+            improved = location.horizontalAccuracy <= last - 10
+        } else {
+            improved = true
+        }
+        let sinceAttempt = lastGeocodeAttempt.map { Date().timeIntervalSince($0) } ?? .infinity
+        guard improved || sinceAttempt >= 5 else { return }
+        lastGeocodeAttempt = Date()
+        geocode(location)
+    }
 
+    /// 反解析一次：成功才更新地址和“已解析的最准误差”，失败只记日志，下次好 fix 再试
+    private func geocode(_ location: CLLocation) {
         // 统一使用 CLGeocoder（iOS 17 起就支持，且在 iOS 26 上依然可用）。
         // 原先的 MKReverseGeocodingRequest 是 iOS 26 新增 API，用 iOS 18 SDK（Xcode 16.x）编译时
         // 该符号根本不存在，#available 也无法兜底，会导致真机构建直接失败。
@@ -102,8 +145,10 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             }
             guard let placemark = placemarks?.first else { return }
             let address = self.formatAddress(placemark)
+            self.bestGeocodedAccuracy = location.horizontalAccuracy
             DispatchQueue.main.async {
                 self.currentAddress = address
+                SettingsManager.shared.noteLocation(address)
             }
         }
     }
