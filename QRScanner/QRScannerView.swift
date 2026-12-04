@@ -80,6 +80,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 手动焦距 0（最近）~ 1（无穷远）
     private var manualFocusPosition: Float = 0.5
     private var focusApplyWorkItem: DispatchWorkItem?
+    /// 拍照前等对焦的代次：新的拍照请求会让旧的等待链过期，避免连拍两张
+    private var focusWaitGeneration = 0
 
     /// 当前设备是否支持自定义焦距锁定（绝大多数 iPhone 支持，少数外接/老设备不支持）
     var supportsManualFocus: Bool {
@@ -997,10 +999,35 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
         self.pendingWatermarkContent = watermarkContent
 
+        // 识别到车架号那一刻镜头往往还在追焦（连续自动对焦 + 手刚举稳），
+        // 立刻拍就是糊的。等镜头停稳再拍，最多等 1 秒；手动对焦锁定了就不用等。
+        focusWaitGeneration += 1
+        let generation = focusWaitGeneration
+        waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: Date().addingTimeInterval(1.0))
+    }
+
+    /// 等镜头停稳再拍：每 0.1 秒看一次 isAdjustingFocus，停稳或到 1 秒上限就拍。
+    /// 新的拍照请求会让旧的等待链过期（generation 对不上就直接丢弃），不会连拍两张。
+    private func waitForFocusThenCapture(photoOutput: AVCapturePhotoOutput, generation: Int, deadline: Date) {
+        guard generation == focusWaitGeneration else { return }
+        if let device, device.isAdjustingFocus, Date() < deadline {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                self?.waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: deadline)
+            }
+            return
+        }
+        takePhotoNow(photoOutput: photoOutput)
+    }
+
+    private func takePhotoNow(photoOutput: AVCapturePhotoOutput) {
         let settings = AVCapturePhotoSettings()
         // 无闪光灯的机型/前置镜头直接赋 .auto 会抛异常，必须先判断能力
         if photoOutput.supportedFlashModes.contains(.auto) {
             settings.flashMode = .auto
+        }
+        // 手持防抖：自动拍一张最稳的，抵消手抖造成的糊
+        if photoOutput.isStillImageStabilizationSupported {
+            settings.isAutoStillImageStabilizationEnabled = true
         }
         photoOutput.capturePhoto(with: settings, delegate: self)
     }
