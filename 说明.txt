@@ -1,6 +1,6 @@
 QRScanner（扫码 · 车架号台账）iOS 源码
 ====================================
-版本：2.8.4 build 405（取消手电筒只留闪光灯，见 FLASH-ONLY-2.8.4.md）
+版本：2.8.5 build 406（微距删除，见 REMOVE-MACRO-2.8.5.md）
 
 内容
 - QRScanner.xcodeproj      Xcode 工程
