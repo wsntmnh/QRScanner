@@ -27,6 +27,8 @@ class SettingsManager: ObservableObject {
     private let watermarkCustomColorKey = "watermark_custom_color_hex"
     private let recognizeAnyCodeKey = "recognize_any_code"
     private let scanGlassTransparencyKey = "scan_glass_transparency"
+    private let torchModeKey = "torch_mode"
+    private let flashModeKey = "flash_mode"
     
     // MARK: 水印文字颜色选项
     enum WatermarkColor: String, CaseIterable, Identifiable {
@@ -118,6 +120,38 @@ class SettingsManager: ObservableObject {
         }
     }
 
+    /// 手电筒模式：手动 = 只用底部按钮开关；自动 = 天黑自动开灯，天亮自动关灯
+    enum TorchMode: String, CaseIterable, Identifiable {
+        case manual = "手动"
+        case auto = "自动"
+
+        var id: String { rawValue }
+
+        var description: String {
+            switch self {
+            case .manual: return "只用底部按钮开关"
+            case .auto: return "天黑自动开灯，天亮自动关灯"
+            }
+        }
+    }
+
+    /// 拍照闪光灯：自动 = 光线暗时闪光；开 = 每次都闪；关 = 不闪光
+    enum FlashMode: String, CaseIterable, Identifiable {
+        case auto = "自动"
+        case on = "开"
+        case off = "关"
+
+        var id: String { rawValue }
+
+        var description: String {
+            switch self {
+            case .auto: return "光线暗时自动闪光"
+            case .on: return "每次拍照都闪光"
+            case .off: return "拍照不闪光"
+            }
+        }
+    }
+
     /// 水印文字大小档位，绘制水印时映射为实际字体大小
     enum WatermarkFontSize: String, CaseIterable, Identifiable {
         case small = "小"
@@ -170,6 +204,20 @@ class SettingsManager: ObservableObject {
     @Published var scanGlassTransparency: Double {
         didSet {
             UserDefaults.standard.set(scanGlassTransparency, forKey: scanGlassTransparencyKey)
+        }
+    }
+
+    /// 手电筒模式：手动只用按钮开关；自动按感光度开关
+    @Published var torchMode: TorchMode {
+        didSet {
+            UserDefaults.standard.set(torchMode.rawValue, forKey: torchModeKey)
+        }
+    }
+
+    /// 拍照闪光灯模式
+    @Published var flashMode: FlashMode {
+        didSet {
+            UserDefaults.standard.set(flashMode.rawValue, forKey: flashModeKey)
         }
     }
 
@@ -236,7 +284,7 @@ class SettingsManager: ObservableObject {
     var backupSettingKeys: [String] {
         [autoSavePhotoKey, playShutterSoundKey, photoQualityKey, watermarkFontSizeKey,
          showLocationInWatermarkKey, customLocationTextKey, watermarkColorKey, watermarkFontScaleKey,
-         watermarkCustomColorKey, recognizeAnyCodeKey, scanGlassTransparencyKey]
+         watermarkCustomColorKey, recognizeAnyCodeKey, scanGlassTransparencyKey, torchModeKey, flashModeKey]
     }
 
     /// 导出成「类型前缀 + 值」的字符串字典，方便塞进 JSON 快照
@@ -310,6 +358,14 @@ class SettingsManager: ObservableObject {
            let color = WatermarkColor.allCases.first(where: { $0.rawValue == value }) {
             watermarkColor = color
         }
+        if let value = defaults.string(forKey: torchModeKey),
+           let mode = TorchMode.allCases.first(where: { $0.rawValue == value }) {
+            torchMode = mode
+        }
+        if let value = defaults.string(forKey: flashModeKey),
+           let mode = FlashMode.allCases.first(where: { $0.rawValue == value }) {
+            flashMode = mode
+        }
         if defaults.object(forKey: watermarkFontScaleKey) != nil {
             watermarkFontScale = min(max(defaults.double(forKey: watermarkFontScaleKey), 0.6), 2.0)
         }
@@ -370,6 +426,12 @@ class SettingsManager: ObservableObject {
         let savedFontScale = UserDefaults.standard.object(forKey: watermarkFontScaleKey) as? Double
         self.watermarkFontScale = savedFontScale ?? 1.0
         self.watermarkCustomColorHex = UserDefaults.standard.string(forKey: watermarkCustomColorKey)
+
+        let savedTorchMode = UserDefaults.standard.string(forKey: torchModeKey)
+        self.torchMode = TorchMode.allCases.first { $0.rawValue == savedTorchMode } ?? .manual
+
+        let savedFlashMode = UserDefaults.standard.string(forKey: flashModeKey)
+        self.flashMode = FlashMode.allCases.first { $0.rawValue == savedFlashMode } ?? .auto
     }
     
     /// 水印排版的设计基准宽度（像素）。
