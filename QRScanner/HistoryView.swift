@@ -581,8 +581,9 @@ struct DataExportView: View {
     }
 
 
+    /// 数据页的全部内容（直接嵌在设置「数据」分栏下面，不再跳转新页面）
     var body: some View {
-        List {
+        Group {
             Section(header: Text("搜索"),
                     footer: Text(searchText.isEmpty
                                  ? "可按车架号、扫码内容、品牌名或码制搜索，结果同时作用到预览、条数和导出。"
@@ -743,9 +744,6 @@ struct DataExportView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle("数据")
-        .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             loadBrands()
         }
