@@ -803,8 +803,6 @@ struct DocumentPicker: UIViewControllerRepresentable {
             guard let url = urls.first else { return }
             onPick(url)
         }
-
-        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {}
     }
 }
 
