@@ -1039,6 +1039,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 水印里会多出一行项目名，照片本身就是这次操作的凭证
     func watermarked(_ image: UIImage, content: String?, direction: String? = nil) -> UIImage {
         let size = image.size
+        guard size.width > 0, size.height > 0 else { return image }
         let scale = image.scale
 
         UIGraphicsBeginImageContextWithOptions(size, false, scale)
@@ -1046,7 +1047,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
         image.draw(in: CGRect(origin: .zero, size: size))
 
-        let context = UIGraphicsGetCurrentContext()!
+        guard let context = UIGraphicsGetCurrentContext() else { return image }
 
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
