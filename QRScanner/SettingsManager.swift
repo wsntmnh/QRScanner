@@ -251,16 +251,22 @@ class SettingsManager: ObservableObject {
         return result
     }
 
-    /// 从云端快照写回本机，并把内存里的值刷新一遍（界面立刻生效）
+    /// 从备份快照写回本机，并把内存里的值刷新一遍（界面立刻生效）
+    /// 旧实现不校验 key：任意备份文件都能往 UserDefaults 写任意键；数值也不校验范围。
     func applyFromBackup(_ values: [String: String]) {
         guard !values.isEmpty else { return }
         let defaults = UserDefaults.standard
         for (key, raw) in values {
+            guard backupSettingKeys.contains(key) else { continue }
             guard raw.count >= 2, let kind = raw.first else { continue }
             let body = String(raw.dropFirst(2))
             switch kind {
-            case "b": defaults.set(body == "1", forKey: key)
-            case "d": if let v = Double(body) { defaults.set(v, forKey: key) }
+            case "b":
+                guard body == "0" || body == "1" else { continue }
+                defaults.set(body == "1", forKey: key)
+            case "d":
+                guard let v = Double(body), v.isFinite else { continue }
+                defaults.set(v, forKey: key)
             case "i": if let v = Int(body) { defaults.set(v, forKey: key) }
             case "s":
                 if body.isEmpty {
@@ -280,7 +286,7 @@ class SettingsManager: ObservableObject {
         autoSavePhoto = defaults.bool(forKey: autoSavePhotoKey)
         playShutterSound = defaults.object(forKey: playShutterSoundKey) as? Bool ?? true
         recognizeAnyCode = defaults.object(forKey: recognizeAnyCodeKey) as? Bool ?? true
-        scanGlassTransparency = defaults.object(forKey: scanGlassTransparencyKey) as? Double ?? 0.4
+        scanGlassTransparency = min(max(defaults.object(forKey: scanGlassTransparencyKey) as? Double ?? 0.4, 0), 1)
         showLocationInWatermark = defaults.object(forKey: showLocationInWatermarkKey) as? Bool ?? false
         if let value = defaults.string(forKey: photoQualityKey),
            let quality = PhotoQuality.allCases.first(where: { $0.rawValue == value }) {
@@ -295,7 +301,7 @@ class SettingsManager: ObservableObject {
             watermarkColor = color
         }
         if defaults.object(forKey: watermarkFontScaleKey) != nil {
-            watermarkFontScale = defaults.double(forKey: watermarkFontScaleKey)
+            watermarkFontScale = min(max(defaults.double(forKey: watermarkFontScaleKey), 0.6), 2.0)
         }
         watermarkCustomColorHex = defaults.string(forKey: watermarkCustomColorKey)
     }
@@ -353,8 +359,9 @@ class SettingsManager: ObservableObject {
     /// 将UIImage按最大边长缩放，maxSide=0返回原图不缩放
     func scaleImage(_ image: UIImage, maxSide: CGFloat) -> UIImage {
         guard maxSide > 0 else { return image }
-        
+
         let originalSize = image.size
+        guard originalSize.width > 0, originalSize.height > 0 else { return image }
         let scale: CGFloat
         if originalSize.width > originalSize.height {
             scale = maxSide / originalSize.width
@@ -371,6 +378,9 @@ class SettingsManager: ObservableObject {
         return scaled ?? image
     }
     
+    /// 锐化共用的 CIContext：每次新建都会重新编译内核，又慢又费电
+    private static let sharedCIContext = CIContext(options: [.useSoftwareRenderer: false])
+
     // MARK: CoreImage 锐化（提升观感清晰度）
     /// 锐化，radius范围0~2，sharpness建议0.2~0.5，不要过高
     private func sharpenImage(_ image: UIImage, radius: Float, sharpness: Float) -> UIImage {
@@ -382,8 +392,7 @@ class SettingsManager: ObservableObject {
         filter.setValue(sharpness, forKey: kCIInputSharpnessKey)
         
         guard let ciOutput = filter.outputImage else { return image }
-        let ciContext = CIContext(options: [.useSoftwareRenderer: false])
-        guard let outCGImage = ciContext.createCGImage(ciOutput, from: ciOutput.extent) else {
+        guard let outCGImage = Self.sharedCIContext.createCGImage(ciOutput, from: ciOutput.extent) else {
             return image
         }
         return UIImage(cgImage: outCGImage, scale: image.scale, orientation: image.imageOrientation)
