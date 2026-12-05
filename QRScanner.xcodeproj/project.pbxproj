@@ -313,7 +313,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 415;
+				CURRENT_PROJECT_VERSION = 416;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QRScannerWidget/Info.plist;
@@ -323,7 +323,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.9.8;
+				MARKETING_VERSION = 2.9.9;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner.QRScannerWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -457,10 +457,11 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 415;
+				CURRENT_PROJECT_VERSION = 416;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = 车架号识别;
 				INFOPLIST_KEY_NSCameraUsageDescription = "需要相机权限来扫描二维码和条形码\n";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "需要访问位置，用于拍照图片水印显示地址";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "扫描成功后需要保存二维码照片到您的相册";
@@ -475,7 +476,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.9.8;
+				MARKETING_VERSION = 2.9.9;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -494,10 +495,11 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 415;
+				CURRENT_PROJECT_VERSION = 416;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = 车架号识别;
 				INFOPLIST_KEY_NSCameraUsageDescription = "需要相机权限来扫描二维码和条形码\n";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "需要访问位置，用于拍照图片水印显示地址";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "扫描成功后需要保存二维码照片到您的相册";
@@ -512,7 +514,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.9.8;
+				MARKETING_VERSION = 2.9.9;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -530,7 +532,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 415;
+				CURRENT_PROJECT_VERSION = 416;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QRScannerWidget/Info.plist;
@@ -540,7 +542,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.9.8;
+				MARKETING_VERSION = 2.9.9;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner.QRScannerWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -554,7 +556,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 415;
+				CURRENT_PROJECT_VERSION = 416;
 				DEFINES_MODULE = YES;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				DYLIB_COMPATIBILITY_VERSION = 1;
@@ -568,7 +570,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.9.8;
+				MARKETING_VERSION = 2.9.9;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner.QRScannerIntents;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -588,7 +590,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 415;
+				CURRENT_PROJECT_VERSION = 416;
 				DEFINES_MODULE = YES;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				DYLIB_COMPATIBILITY_VERSION = 1;
@@ -602,7 +604,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.9.8;
+				MARKETING_VERSION = 2.9.9;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner.QRScannerIntents;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
