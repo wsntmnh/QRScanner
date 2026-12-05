@@ -7,6 +7,7 @@
 //
 
 import AppIntents
+import QRScannerIntents
 
 struct QRScannerShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
