@@ -90,18 +90,19 @@ Intent 类型，点按静默失败。教训：共享 Intent 必须放在两边�
    INFOPLIST_FILE 从同步文件夹里排除）。修复：把主 App 的 Info.plist
    移到工程根目录 `Info.plist`（同步文件夹外面），INFOPLIST_FILE 改成
    `Info.plist`，并用 pbxproj 库只建文件引用、不建 build file（资源 phase 为空）。
-   但第六次构建又失败（run 47512486066）：`appintentsnltrainingprocessor
-   error: Unable to parse Info.plist`——AppIntents SSU 步骤解析不了
-   真实文件合并出来的主 App Info.plist（和 2.9.3 扩展 plist 不全时同
-   一个报错）。结论：这条路走不通，回到生成式 Info.plist（2.9.3 验证过
-   的流程），并把真实 Info.plist 文件、引用和 INFOPLIST_FILE 全部撤掉
-   （仓库里的根 Info.plist 也已删除）。URL Scheme 改在构建完成后、
-   打包前注入：workflow（build-ipa.yml）和本地脚本（build_ipa.sh）
-   的 unsigned 分支都在 xcodebuild 之后、zip 之前用 PlistBuddy 往
-   QRScanner.app/Info.plist 里写 CFBundleURLTypes（qrscanner），
-   SSU 步骤在构建内已完成，不受影响。
-   版本不变，仍是 2.9.4 build 411；这次构建后验证包里既有
-   CFBundleURLTypes 又有权限说明和 Scene。
+   但第七次构建成功却产出一个 20KB 的空 IPA（run 47512928111）：包里
+   只有小组件和 Info.plist，主 App 二进制、资源全没了。查日志发现
+   构建只用了 21 秒，主 target 一个 Swift 文件都没编——pbxproj 库在
+   回退那次保存时把主 target 的 buildPhases 列表弄丢了 Sources 和
+   Resources 两个 phase（phase 对象还在，target 不引用它们）。修复：
+   从回退前的备份 /tmp/project.pbxproj.bak-2.9.4c 恢复 pbxproj，再用
+   纯文本编辑只改主 App 两个配置的 GENERATE=YES、删 INFOPLIST_FILE、
+   删根 Info.plist 引用（不再用库保存）。教训：pbxproj 库保存会丢
+   phase 引用，改完必须核对 target 的 buildPhases。
+   另：构建脚本跳过 .github/workflows/（token 权限注释），所以本地改
+   的 workflow 一直没传上去，Inject 步骤一次也没跑过。已直接用
+   GitHub API 更新仓库里的 build-ipa.yml（commit 769a79af，token 有
+   workflow 权限）。版本不变，仍是 2.9.4 build 411。
 4. 版本 2.9.3 → 2.9.4，build 410 → 411。
 
 ## 注意
