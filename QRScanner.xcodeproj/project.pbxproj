@@ -461,7 +461,7 @@
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = 车架号识别;
+				INFOPLIST_KEY_CFBundleDisplayName = "车架号识别";
 				INFOPLIST_KEY_NSCameraUsageDescription = "需要相机权限来扫描二维码和条形码\n";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "需要访问位置，用于拍照图片水印显示地址";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "扫描成功后需要保存二维码照片到您的相册";
@@ -499,7 +499,7 @@
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = 车架号识别;
+				INFOPLIST_KEY_CFBundleDisplayName = "车架号识别";
 				INFOPLIST_KEY_NSCameraUsageDescription = "需要相机权限来扫描二维码和条形码\n";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "需要访问位置，用于拍照图片水印显示地址";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "扫描成功后需要保存二维码照片到您的相册";
