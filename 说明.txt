@@ -1,6 +1,6 @@
 QRScanner（扫码 · 车架号台账）iOS 源码
 ====================================
-版本：2.9.7 build 414（去掉 URL Scheme 注入，Info.plist 与 2.9.3 一样由 Xcode 直接生成，见 WIDGET-2.9.3.md）
+版本：2.9.8 build 415（删除控制中心控件，只留桌面小组件；全代码审计后删除死代码 onOpenURL，正式版，见 WIDGET-2.9.3.md）
 
 内容
 - QRScanner.xcodeproj      Xcode 工程
