@@ -590,13 +590,6 @@ struct ContentView: View {
                 scannerController?.resetScan()
             }
         }
-        // 小组件 / 控制中心通过 qrscanner://scan 打开 App 时回到扫码界面
-        .onOpenURL { url in
-            guard url.scheme == "qrscanner", url.host == "scan" else { return }
-            showSettings = false
-            showImagePicker = false
-            showFullPhoto = false
-        }
     }
 
     // MARK: - 取景框
