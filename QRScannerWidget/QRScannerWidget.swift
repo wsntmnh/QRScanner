@@ -2,15 +2,13 @@
 //  QRScannerWidget.swift
 //  QRScannerWidget
 //
-//  小组件：桌面小组件 + 控制中心控件（iOS 18+）
-//  点一下就打开扫码识别，不经过快捷指令。
+//  小组件：桌面小组件（iOS 18+），点一下就打开扫码识别，不经过快捷指令。
+//  控制中心控件已在 2.9.8 删除（见 WIDGET-2.9.3.md），只留桌面小组件。
 //
 //  打开方式：共享 framework 里的 OpenScannerIntent（QRScannerIntents）。
 //  主 App 与扩展链接同一个 framework，Intent 只有一个模块，系统在两边
 //  都能找到它，点按才能打开 App（2.9.3 双模块与 2.9.4 OpenURLIntent 都失败，
-//  见 WIDGET-2.9.3.md）。桌面小组件与控制中心都用这个 Intent。
-//  URL Scheme（qrscanner://scan）仍注册在包里、ContentView 仍接 onOpenURL，
-//  作为备用打开方式。
+//  见 WIDGET-2.9.3.md）。
 //
 
 import QRScannerIntents
@@ -23,7 +21,6 @@ import WidgetKit
 struct QRScannerWidgetBundle: WidgetBundle {
     var body: some Widget {
         ScannerHomeWidget()
-        ScannerControlWidget()
     }
 }
 
@@ -74,21 +71,5 @@ struct ScannerHomeView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .buttonStyle(.plain)
-    }
-}
-
-// MARK: - 控制中心控件（iOS 18+）
-
-struct ScannerControlWidget: ControlWidget {
-    var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "ScannerControlWidget") {
-            // Intent 来自共享 framework（QRScannerIntents），主 App 与扩展
-            // 用的是同一个模块的类型，系统能解析，点按打开 App。
-            ControlWidgetButton(action: OpenScannerIntent()) {
-                Label("扫码识别", systemImage: "qrcode.viewfinder")
-            }
-        }
-        .displayName("扫码识别")
-        .description("点一下打开扫码识别。")
     }
 }
