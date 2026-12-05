@@ -4,12 +4,18 @@
 //
 //  小组件：桌面小组件 + 控制中心控件（iOS 18+）
 //  点一下就打开扫码识别，不经过快捷指令。
-//  打开扫码的 Intent 与主 App 共用 QRScanner/QRScannerIntents.swift。
+//
+//  打开方式：URL Scheme（qrscanner://scan），不用 AppIntent。
+//  原因：Intent 若同时编进主 App 与扩展两个模块，系统在 App 内找不到
+//  扩展那个模块的 Intent 类型，点按会没有反应（2.9.3 的问题）。
+//  URL Scheme 是小组件打开 App 最稳妥的老办法。
 //
 
-import AppIntents
 import SwiftUI
 import WidgetKit
+
+/// 小组件点按打开扫码界面的地址，主 App 用 onOpenURL 接住
+private let scanURL = URL(string: "qrscanner://scan")!
 
 // MARK: - 扩展入口
 
@@ -55,7 +61,7 @@ struct ScannerHomeWidget: Widget {
 
 struct ScannerHomeView: View {
     var body: some View {
-        Button(intent: OpenScannerIntent()) {
+        Link(destination: scanURL) {
             VStack(spacing: 8) {
                 Image(systemName: "qrcode.viewfinder")
                     .font(.system(size: 34, weight: .semibold))
@@ -67,7 +73,6 @@ struct ScannerHomeView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .buttonStyle(.plain)
     }
 }
 
@@ -76,7 +81,7 @@ struct ScannerHomeView: View {
 struct ScannerControlWidget: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "ScannerControlWidget") {
-            ControlWidgetButton(action: OpenScannerIntent()) {
+            Link(destination: scanURL) {
                 Label("扫码识别", systemImage: "qrcode.viewfinder")
             }
         }
