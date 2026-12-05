@@ -7,9 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		92F66DB8B01F850A63D4AB5A /* QRScannerWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C94D8C5D56F67A1478B000A0 /* QRScannerWidget.swift */; };
-		97E905C158BFEEC4322F5B83 /* QRScannerIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C95E06A675E8E08769A39028 /* QRScannerIntents.swift */; };
 		53191ECF89BD62C380F32650 /* QRScannerWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 683C13820FF12E62773490DF /* QRScannerWidget.appex */; };
+		92F66DB8B01F850A63D4AB5A /* QRScannerWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C94D8C5D56F67A1478B000A0 /* QRScannerWidget.swift */; };
+		97E905C158BFEEC4322F5B83 /* QRScanner/QRScannerIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C95E06A675E8E08769A39028 /* QRScanner/QRScannerIntents.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -37,19 +37,15 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		4F9A4EF2302E235C008101FA /* QRScanner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = QRScanner.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		683C13820FF12E62773490DF /* QRScannerWidget.appex */ = {isa = PBXFileReference; explicitFileType = wrapper.app-extension; includeInIndex = 0; path = QRScannerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		C94D8C5D56F67A1478B000A0 /* QRScannerWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerWidget.swift; sourceTree = "<group>"; };
 		37DF9885C26B5BDC28C2CA82 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		C95E06A675E8E08769A39028 /* QRScannerIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScanner/QRScannerIntents.swift; sourceTree = "<group>"; };
+		4F9A4EF2302E235C008101FA /* QRScanner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = QRScanner.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		683C13820FF12E62773490DF /* QRScannerWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = QRScannerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		C94D8C5D56F67A1478B000A0 /* QRScannerWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerWidget.swift; sourceTree = "<group>"; };
+		C95E06A675E8E08769A39028 /* QRScanner/QRScannerIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScanner/QRScannerIntents.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		4F9A4EF4302E235C008101FA /* QRScanner */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = QRScanner;
-			sourceTree = "<group>";
-		};
+		4F9A4EF4302E235C008101FA /* QRScanner */ = {isa = PBXFileSystemSynchronizedRootGroup; path = QRScanner; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -75,7 +71,7 @@
 			children = (
 				4F9A4EF4302E235C008101FA /* QRScanner */,
 				F15538684B573E509534637B /* QRScannerWidget */,
-				C95E06A675E8E08769A39028 /* QRScannerIntents.swift */,
+				C95E06A675E8E08769A39028 /* QRScanner/QRScannerIntents.swift */,
 				4F9A4EF3302E235C008101FA /* Products */,
 			);
 			sourceTree = "<group>";
@@ -181,14 +177,14 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		4F9A4EF0302E235C008101FA /* Resources */ = {
+		2875981B80B2B364397FD4A9 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		2875981B80B2B364397FD4A9 /* Resources */ = {
+		4F9A4EF0302E235C008101FA /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -198,19 +194,18 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		4F9A4EEE302E235C008101FA /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		0C74083BC033A56FAA594320 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				92F66DB8B01F850A63D4AB5A /* QRScannerWidget.swift in Sources */,
-				97E905C158BFEEC4322F5B83 /* QRScannerIntents.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4F9A4EEE302E235C008101FA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -225,6 +220,30 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		482AB908EBD6F117ED3CF636 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 411;
+				DEVELOPMENT_TEAM = J9J58F83KN;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = QRScannerWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.9.4;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner.QRScannerWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		4F9A4EFB302E235E008101FA /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -350,10 +369,18 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 410;
+				CURRENT_PROJECT_VERSION = 411;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleURLTypes = (
+					{
+						CFBundleURLName = "com.shidongliang.qrscanner";
+						CFBundleURLSchemes = (
+							qrscanner,
+						);
+					},
+				);
 				INFOPLIST_KEY_NSCameraUsageDescription = "需要相机权限来扫描二维码和条形码\n";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "需要访问位置，用于拍照图片水印显示地址";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "扫描成功后需要保存二维码照片到您的相册";
@@ -368,7 +395,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.9.3;
+				MARKETING_VERSION = 2.9.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -387,10 +414,18 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 410;
+				CURRENT_PROJECT_VERSION = 411;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleURLTypes = (
+					{
+						CFBundleURLName = "com.shidongliang.qrscanner";
+						CFBundleURLSchemes = (
+							qrscanner,
+						);
+					},
+				);
 				INFOPLIST_KEY_NSCameraUsageDescription = "需要相机权限来扫描二维码和条形码\n";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "需要访问位置，用于拍照图片水印显示地址";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "扫描成功后需要保存二维码照片到您的相册";
@@ -405,7 +440,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.9.3;
+				MARKETING_VERSION = 2.9.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -423,7 +458,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 410;
+				CURRENT_PROJECT_VERSION = 411;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QRScannerWidget/Info.plist;
@@ -433,7 +468,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.9.3;
+				MARKETING_VERSION = 2.9.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner.QRScannerWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -441,30 +476,6 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
-		};
-		482AB908EBD6F117ED3CF636 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				APPLICATION_EXTENSION_API_ONLY = YES;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 410;
-				DEVELOPMENT_TEAM = J9J58F83KN;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = QRScannerWidget/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@executable_path/../../Frameworks",
-				);
-				MARKETING_VERSION = 2.9.3;
-				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner.QRScannerWidget;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SKIP_INSTALL = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Release;
 		};
 /* End XCBuildConfiguration section */
 
