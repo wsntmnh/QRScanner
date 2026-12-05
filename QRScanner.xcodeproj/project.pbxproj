@@ -9,7 +9,10 @@
 /* Begin PBXBuildFile section */
 		53191ECF89BD62C380F32650 /* QRScannerWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 683C13820FF12E62773490DF /* QRScannerWidget.appex */; };
 		92F66DB8B01F850A63D4AB5A /* QRScannerWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C94D8C5D56F67A1478B000A0 /* QRScannerWidget.swift */; };
-		97E905C158BFEEC4322F5B83 /* QRScanner/QRScannerIntents.swift in None */ = {isa = PBXBuildFile; fileRef = C95E06A675E8E08769A39028 /* QRScanner/QRScannerIntents.swift */; };
+		5D9D60E6F6FA4545A3FFDEB6 /* QRScannerIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8701E8876E54DC0BF15E42B /* QRScannerIntents.swift */; };
+		5BCB0B290C2D47229633EBC4 /* QRScannerIntents.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8640C541970C4D1588FF2941 /* QRScannerIntents.framework */; };
+		B336460BA33840CD8092365C /* QRScannerIntents.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 8640C541970C4D1588FF2941 /* QRScannerIntents.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		626EF073316442959D58BAB1 /* QRScannerIntents.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8640C541970C4D1588FF2941 /* QRScannerIntents.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -19,6 +22,20 @@
 			proxyType = 1;
 			remoteGlobalIDString = 5EBE2ECFD4081B20F5287D90;
 			remoteInfo = QRScannerWidget;
+		};
+		6FB98313F92C466187EAE9A6 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4F9A4EEA302E235C008101FA /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2928F5D27DAF49C7B5E9D3F4;
+			remoteInfo = QRScannerIntents;
+		};
+		BE41672B5AAE4362B95B8123 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4F9A4EEA302E235C008101FA /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2928F5D27DAF49C7B5E9D3F4;
+			remoteInfo = QRScannerIntents;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -34,6 +51,17 @@
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B460CAAA13E44CCCB3E78CC9 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				B336460BA33840CD8092365C /* QRScannerIntents.framework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -41,7 +69,8 @@
 		4F9A4EF2302E235C008101FA /* QRScanner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = QRScanner.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		683C13820FF12E62773490DF /* QRScannerWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = QRScannerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		C94D8C5D56F67A1478B000A0 /* QRScannerWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerWidget.swift; sourceTree = "<group>"; };
-		C95E06A675E8E08769A39028 /* QRScanner/QRScannerIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScanner/QRScannerIntents.swift; sourceTree = "<group>"; };
+		8640C541970C4D1588FF2941 /* QRScannerIntents.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = QRScannerIntents.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		A8701E8876E54DC0BF15E42B /* QRScannerIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerIntents.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -53,10 +82,19 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5BCB0B290C2D47229633EBC4 /* QRScannerIntents.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		E31B1B02FC80E213D21322D4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				626EF073316442959D58BAB1 /* QRScannerIntents.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		58DEB81472824961B86B0DBB /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -71,7 +109,7 @@
 			children = (
 				4F9A4EF4302E235C008101FA /* QRScanner */,
 				F15538684B573E509534637B /* QRScannerWidget */,
-				C95E06A675E8E08769A39028 /* QRScanner/QRScannerIntents.swift */,
+				DE28AD5D095D4870BC2EF0E3 /* QRScannerIntents */,
 				4F9A4EF3302E235C008101FA /* Products */,
 			);
 			sourceTree = "<group>";
@@ -81,6 +119,7 @@
 			children = (
 				4F9A4EF2302E235C008101FA /* QRScanner.app */,
 				683C13820FF12E62773490DF /* QRScannerWidget.appex */,
+				8640C541970C4D1588FF2941 /* QRScannerIntents.framework */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -94,6 +133,14 @@
 			path = QRScannerWidget;
 			sourceTree = "<group>";
 		};
+		DE28AD5D095D4870BC2EF0E3 /* QRScannerIntents */ = {
+			isa = PBXGroup;
+			children = (
+				A8701E8876E54DC0BF15E42B /* QRScannerIntents.swift */,
+			);
+			path = QRScannerIntents;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -104,12 +151,14 @@
 				4F9A4EEE302E235C008101FA /* Sources */,
 				4F9A4EEF302E235C008101FA /* Frameworks */,
 				4F9A4EF0302E235C008101FA /* Resources */,
+				B460CAAA13E44CCCB3E78CC9 /* Embed Frameworks */,
 				638F5D65419C2C2E4CF09B7C /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				AA7DABD2FF8AB85076DE0A5C /* PBXTargetDependency */,
+				C53CA5185884424E9F882AC4 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				4F9A4EF4302E235C008101FA /* QRScanner */,
@@ -132,11 +181,28 @@
 			buildRules = (
 			);
 			dependencies = (
+				1C3AE5F437354F9DA46B17B7 /* PBXTargetDependency */,
 			);
 			name = QRScannerWidget;
 			productName = QRScannerWidget;
 			productReference = 683C13820FF12E62773490DF /* QRScannerWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
+		};
+		2928F5D27DAF49C7B5E9D3F4 /* QRScannerIntents */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 29D66995725D44B4BC75666A /* Build configuration list for PBXNativeTarget "QRScannerIntents" */;
+			buildPhases = (
+				CE4919CEA8DD4BEDB09C8144 /* Sources */,
+				58DEB81472824961B86B0DBB /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = QRScannerIntents;
+			productName = QRScannerIntents;
+			productReference = 8640C541970C4D1588FF2941 /* QRScannerIntents.framework */;
+			productType = "com.apple.product-type.framework";
 		};
 /* End PBXNativeTarget section */
 
@@ -152,6 +218,9 @@
 						CreatedOnToolsVersion = 26.3;
 					};
 					5EBE2ECFD4081B20F5287D90 = {
+						CreatedOnToolsVersion = 26.3;
+					};
+					2928F5D27DAF49C7B5E9D3F4 = {
 						CreatedOnToolsVersion = 26.3;
 					};
 				};
@@ -172,6 +241,7 @@
 			targets = (
 				4F9A4EF1302E235C008101FA /* QRScanner */,
 				5EBE2ECFD4081B20F5287D90 /* QRScannerWidget */,
+				2928F5D27DAF49C7B5E9D3F4 /* QRScannerIntents */,
 			);
 		};
 /* End PBXProject section */
@@ -209,6 +279,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CE4919CEA8DD4BEDB09C8144 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5D9D60E6F6FA4545A3FFDEB6 /* QRScannerIntents.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -216,6 +294,16 @@
 			isa = PBXTargetDependency;
 			target = 5EBE2ECFD4081B20F5287D90 /* QRScannerWidget */;
 			targetProxy = C418685EED5E566D9E0132B0 /* PBXContainerItemProxy */;
+		};
+		C53CA5185884424E9F882AC4 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 2928F5D27DAF49C7B5E9D3F4 /* QRScannerIntents */;
+			targetProxy = 6FB98313F92C466187EAE9A6 /* PBXContainerItemProxy */;
+		};
+		1C3AE5F437354F9DA46B17B7 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 2928F5D27DAF49C7B5E9D3F4 /* QRScannerIntents */;
+			targetProxy = BE41672B5AAE4362B95B8123 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -225,7 +313,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 411;
+				CURRENT_PROJECT_VERSION = 412;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QRScannerWidget/Info.plist;
@@ -235,7 +323,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.9.4;
+				MARKETING_VERSION = 2.9.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner.QRScannerWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -369,7 +457,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 411;
+				CURRENT_PROJECT_VERSION = 412;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -387,7 +475,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.9.4;
+				MARKETING_VERSION = 2.9.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -406,7 +494,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 411;
+				CURRENT_PROJECT_VERSION = 412;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -424,7 +512,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.9.4;
+				MARKETING_VERSION = 2.9.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -442,7 +530,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 411;
+				CURRENT_PROJECT_VERSION = 412;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QRScannerWidget/Info.plist;
@@ -452,7 +540,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.9.4;
+				MARKETING_VERSION = 2.9.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner.QRScannerWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -460,6 +548,73 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
+		};
+		6581CBB1F01D4F508D9E3E38 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 412;
+				DEFINES_MODULE = YES;
+				DEVELOPMENT_TEAM = J9J58F83KN;
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				GENERATE_INFOPLIST_FILE = YES;
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.9.5;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner.QRScannerIntents;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		C165FBDB9E424DCABB15FDF8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 412;
+				DEFINES_MODULE = YES;
+				DEVELOPMENT_TEAM = J9J58F83KN;
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				GENERATE_INFOPLIST_FILE = YES;
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.9.5;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shidongliang.qrscanner.QRScannerIntents;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
 		};
 /* End XCBuildConfiguration section */
 
@@ -487,6 +642,15 @@
 			buildConfigurations = (
 				FF2DF75E416F3B8FBA354CF8 /* Debug */,
 				482AB908EBD6F117ED3CF636 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		29D66995725D44B4BC75666A /* Build configuration list for PBXNativeTarget "QRScannerIntents" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6581CBB1F01D4F508D9E3E38 /* Debug */,
+				C165FBDB9E424DCABB15FDF8 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
