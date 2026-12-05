@@ -145,6 +145,21 @@ PlistBuddy 注入步骤也保留。旧的 `QRScanner/QRScannerIntents.swift`
 5 个 phase、扩展 3 个 phase、framework 2 个 phase、依赖关系都对。
 版本 2.9.4 → 2.9.5，build 411 → 412（三个 target 的配置都同步）。
 
+## 装不上：Info.plist 被 PlistBuddy 写成 XML（2.9.6 build 413）
+
+用户反馈 2.9.4 和 2.9.5 都装不上，提示「文件格式不对」，下载下来的
+文件「没有 .ipa」。查包发现具体问题：2.9.3 能装，它的 Info.plist 是
+Xcode 正常产出的**二进制**格式；2.9.4/2.9.5 的 Info.plist 是 **XML**
+格式——PlistBuddy 注入 URL Scheme 后会把 plist 写成 XML（2.9.4
+验证时只确认了内容对，没看格式）。其余结构都正常：zip 完好、
+Payload 结构标准、framework 与扩展都在。修复：workflow 与
+build_ipa.sh 的 Inject 步骤在 PlistBuddy 之后加
+`plutil -convert binary1`，把 Info.plist 转回二进制，再验证
+`file` 显示 Apple binary property list。版本 2.9.5 → 2.9.6，
+build 412 → 413（三个 target 的配置都同步）。另提醒用户：下载
+链接要用 Safari 打开再保存到「文件」，确认文件名以 .ipa 结尾，
+再用 Sideloadly / AltStore 自签安装。
+
 ## 注意
 
 - 控制中心控件和桌面小组件都需要 iOS 18 及以上；iOS 17 的手机上只有主 App，没有小组件。
