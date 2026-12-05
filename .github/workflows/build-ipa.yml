@@ -17,7 +17,8 @@ jobs:
       SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
       SIGNING_PROFILE_BASE64: ${{ secrets.SIGNING_PROFILE_BASE64 }}
       SIGNING_IDENTITY: ${{ secrets.SIGNING_IDENTITY }}
-      SIGNING_PROFILE_UUID: 2bad320b-e7b9-4952-88a1-ba21986ffc77
+      # SIGNING_PROFILE_UUID 不再硬编码：由下面的步骤从 mobileprovision 文件本身解析得出，
+      # 换证书/描述文件后不用再改 workflow。
 
     steps:
       - name: Checkout
@@ -47,6 +48,20 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             build
 
+      - name: Inject URL scheme (qrscanner://) into Info.plist
+        run: |
+          # Xcode 26.6 的生成式 Info.plist 会静默丢弃 INFOPLIST_KEY_CFBundleURLTypes
+          # 的 array-of-dicts 值；改用真实 Info.plist 文件又会让 SSU 步骤解析失败，
+          # 還会和同步文件夹的资源拷贝冲突。改为在构建完成后、打包前用 PlistBuddy
+          # 直接写进已生成的 Info.plist（SSU 步骤已在构建内完成，不受影响）。
+          PLIST="build/dd/Build/Products/Release-iphoneos/QRScanner.app/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLName string com.shidongliang.qrscanner" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string qrscanner" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes" "$PLIST"
+
       - name: Package Payload
         run: |
           set -euo pipefail
@@ -62,6 +77,10 @@ jobs:
         if: vars.ENABLE_SIGNING == 'true'
         run: |
           set -euo pipefail
+          if [ -z "${SIGNING_P12_BASE64:-}" ] || [ -z "${SIGNING_P12_PASSWORD:-}" ] || [ -z "${SIGNING_PROFILE_BASE64:-}" ] || [ -z "${SIGNING_IDENTITY:-}" ]; then
+            echo "❌ ENABLE_SIGNING=true，但签名 secrets 未配全（SIGNING_P12_BASE64 / SIGNING_P12_PASSWORD / SIGNING_PROFILE_BASE64 / SIGNING_IDENTITY）"
+            exit 1
+          fi
           python3 -c "import base64,os,sys; open('/tmp/sign.p12','wb').write(base64.b64decode(os.environ['SIGNING_P12_BASE64']))"
           python3 -c "import base64,os,sys; open('/tmp/profile.mobileprovision','wb').write(base64.b64decode(os.environ['SIGNING_PROFILE_BASE64']))"
           security create-keychain -p actions build.keychain
@@ -71,7 +90,15 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k actions build.keychain
           security list-keychains -d user -s build.keychain
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-          cp /tmp/profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/$SIGNING_PROFILE_UUID.mobileprovision
+          python3 - <<'PY'
+          import plistlib, subprocess
+          raw = subprocess.check_output(["security", "cms", "-D", "-i", "/tmp/profile.mobileprovision"])
+          uuid = plistlib.loads(raw).get("UUID")
+          assert uuid, "mobileprovision 里没有 UUID"
+          print(f"profile UUID = {uuid}")
+          open("/tmp/profile_uuid.txt", "w").write(uuid)
+          PY
+          cp /tmp/profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/$(cat /tmp/profile_uuid.txt).mobileprovision
           security find-identity -v -p codesigning build.keychain
 
       - name: Codesign app and repackage
