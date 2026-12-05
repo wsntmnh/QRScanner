@@ -40,6 +40,7 @@
 		37DF9885C26B5BDC28C2CA82 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		4F9A4EF2302E235C008101FA /* QRScanner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = QRScanner.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		683C13820FF12E62773490DF /* QRScannerWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = QRScannerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		892246BA965147453235AFB8 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = Info.plist; sourceTree = SOURCE_ROOT; };
 		C94D8C5D56F67A1478B000A0 /* QRScannerWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerWidget.swift; sourceTree = "<group>"; };
 		C95E06A675E8E08769A39028 /* QRScanner/QRScannerIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScanner/QRScannerIntents.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -73,6 +74,7 @@
 				F15538684B573E509534637B /* QRScannerWidget */,
 				C95E06A675E8E08769A39028 /* QRScanner/QRScannerIntents.swift */,
 				4F9A4EF3302E235C008101FA /* Products */,
+				892246BA965147453235AFB8 /* Info.plist */,
 			);
 			sourceTree = "<group>";
 		};
@@ -373,7 +375,7 @@
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = QRScanner/Info.plist;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_NSCameraUsageDescription = "需要相机权限来扫描二维码和条形码\n";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "需要访问位置，用于拍照图片水印显示地址";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "扫描成功后需要保存二维码照片到您的相册";
@@ -411,7 +413,7 @@
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = QRScanner/Info.plist;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_NSCameraUsageDescription = "需要相机权限来扫描二维码和条形码\n";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "需要访问位置，用于拍照图片水印显示地址";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "扫描成功后需要保存二维码照片到您的相册";
