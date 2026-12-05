@@ -90,13 +90,18 @@ Intent 类型，点按静默失败。教训：共享 Intent 必须放在两边�
    INFOPLIST_FILE 从同步文件夹里排除）。修复：把主 App 的 Info.plist
    移到工程根目录 `Info.plist`（同步文件夹外面），INFOPLIST_FILE 改成
    `Info.plist`，并用 pbxproj 库只建文件引用、不建 build file（资源 phase 为空）。
-   但第五次构建又失败（run 47512232083）：还是同一个
-   `Multiple commands produce`——原因是上传脚本只增量更新、从不删除，
-   仓库里还留着上一轮上传的旧 `QRScanner/Info.plist`，同步文件夹照样
-   把它拷进包里。已用 GitHub API 删掉仓库里的 `QRScanner/Info.plist`
-   （commit 8d6b3f9d）。教训：本地移动/删除文件后，必须手动删仓库里的旧文件。
-   版本不变，仍是 2.9.4 build 411；这次构建后要同时验证包里既有
-   CFBundleURLTypes 又有权限说明和 Scene，否则说明合并没生效。
+   但第六次构建又失败（run 47512486066）：`appintentsnltrainingprocessor
+   error: Unable to parse Info.plist`——AppIntents SSU 步骤解析不了
+   真实文件合并出来的主 App Info.plist（和 2.9.3 扩展 plist 不全时同
+   一个报错）。结论：这条路走不通，回到生成式 Info.plist（2.9.3 验证过
+   的流程），并把真实 Info.plist 文件、引用和 INFOPLIST_FILE 全部撤掉
+   （仓库里的根 Info.plist 也已删除）。URL Scheme 改在构建完成后、
+   打包前注入：workflow（build-ipa.yml）和本地脚本（build_ipa.sh）
+   的 unsigned 分支都在 xcodebuild 之后、zip 之前用 PlistBuddy 往
+   QRScanner.app/Info.plist 里写 CFBundleURLTypes（qrscanner），
+   SSU 步骤在构建内已完成，不受影响。
+   版本不变，仍是 2.9.4 build 411；这次构建后验证包里既有
+   CFBundleURLTypes 又有权限说明和 Scene。
 4. 版本 2.9.3 → 2.9.4，build 410 → 411。
 
 ## 注意
