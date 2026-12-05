@@ -75,7 +75,17 @@ Intent 类型，点按静默失败。教训：共享 Intent 必须放在两边�
    但第二次构建又失败（run 47511192675）：OpenURLIntent 只有无参 init，
    `url:` 标签是多余的，编译报错 `extraneous argument label 'url:'`。
    改成先 `OpenURLIntent()` 再给 `intent.url` 赋值（openScanIntent()）。
-   版本不变，仍是 2.9.4 build 411。
+   第三次构建成功（run 47511461938），但验证 IPA 时发现主 App 的
+   Info.plist 里没有 CFBundleURLTypes——`INFOPLIST_KEY_CFBundleURLTypes`
+   这个写法在 Xcode 26.6 的生成式 Info.plist 里对 array-of-dicts 的值
+   是静默丢弃的（字符串型的 INFOPLIST_KEY_ 都正常进了包，只有它没进）。
+   修复：新建 `QRScanner/Info.plist`，只写 CFBundleURLTypes；主 target
+   改成 `GENERATE_INFOPLIST_FILE = NO` + `INFOPLIST_FILE = QRScanner/Info.plist`，
+   其余键（权限说明、Scene、方向等）仍由 INFOPLIST_KEY_ 设置合并进来，
+   并删掉已证实无效的 INFOPLIST_KEY_CFBundleURLTypes。另顺手删掉扩展
+   Info.plist 里的 UIDeviceFamily（构建警告说会被 TARGETED_DEVICE_FAMILY 覆盖）。
+   版本不变，仍是 2.9.4 build 411；这次构建后要同时验证包里既有
+   CFBundleURLTypes 又有权限说明和 Scene，否则说明合并没生效。
 4. 版本 2.9.3 → 2.9.4，build 410 → 411。
 
 ## 注意
