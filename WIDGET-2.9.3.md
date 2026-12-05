@@ -67,6 +67,12 @@ Intent 类型，点按静默失败。教训：共享 Intent 必须放在两边�
    扩展不再编 `QRScannerIntents.swift`（从扩展 Sources phase 删掉它的
    build file），也不再 import AppIntents——扩展里没有 Intent，
    ExtractAppIntentsMetadata / SSU 步骤直接跳过。
+   但 2.9.4 第一次构建失败（run 47510877599）：`Link` 不能放在控制中心里，
+   编译报错 `Link<Label<...>> 不符合 ControlWidgetTemplate`——控制中心的
+   内容只能是 ControlWidgetButton / Toggle。修复：桌面小组件继续用 Link，
+   控制中心改用 `ControlWidgetButton(action: OpenURLIntent(url: scanURL))`，
+   OpenURLIntent 是 AppIntents 系统自带的类型，不存在跨模块找不到的问题。
+   版本不变，仍是 2.9.4 build 411。
 4. 版本 2.9.3 → 2.9.4，build 410 → 411。
 
 ## 注意
