@@ -159,6 +159,16 @@ build_ipa.sh 的 Inject 步骤在 PlistBuddy 之后加
 build 412 → 413（三个 target 的配置都同步）。另提醒用户：下载
 链接要用 Safari 打开再保存到「文件」，确认文件名以 .ipa 结尾，
 再用 Sideloadly / AltStore 自签安装。
+但用户说 2.9.6 还是「无法打开，问题依旧」，且强调「和 2.9.3 一样，
+直接在这里下载」——意思是聊天里直接下载这条路本身没问题（2.9.3 就是
+这样装上的），问题在包本身。2.9.6 已是二进制 plist 仍装不上，剩下
+和 2.9.3 的区别只有两项：URL Scheme（CFBundleURLTypes）和 framework。
+决定把 URL Scheme 整条去掉：小组件与控制中心现在走 framework 里的
+Intent，不再用 URL Scheme 打开 App，注入步骤已无用。workflow 与
+build_ipa.sh 的 Inject 步骤整段删除，Info.plist 完全由 Xcode 生成，
+和 2.9.3 一致；ContentView 的 onOpenURL 留着（不触发，无害）。版本
+2.9.6 → 2.9.7，build 413 → 414（三个 target 的配置都同步）。如果
+2.9.7 仍装不上，剩下的唯一区别就是 framework，要另想办法。
 
 ## 注意
 
