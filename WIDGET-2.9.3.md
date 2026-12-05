@@ -48,6 +48,27 @@ SSU 处理器找到 AppShortcuts 后去解析 Info.plist 生成训练数据时�
 - 控制中心：下拉控制中心 → 长按空白处 → 添加控制 → 找到「扫码识别」→ 添加。
 - 桌面：长按主屏幕 → 点左上角 + → 搜索「QRScanner」→ 选「扫码识别」小组件 → 添加。
 
+## 点击无反应修复（2.9.4 build 411）
+
+用户装好 2.9.3 后反馈：小组件添加了，点击没有反应。
+原因：小组件 / 控件原来用 `Button(intent: OpenScannerIntent())` /
+`ControlWidgetButton(action: OpenScannerIntent())` 打开 App，但
+`OpenScannerIntent` 同时编进了主 App（模块 QRScanner）与扩展（模块
+QRScannerWidget）两个模块，系统在 App 进程内找不到扩展那个模块的
+Intent 类型，点按静默失败。教训：共享 Intent 必须放在两边都链接的
+同一个 framework 里，或者干脆不用 Intent。
+修复（改走 URL Scheme，最稳妥的老办法）：
+1. 主 App 注册 URL Scheme `qrscanner`（`INFOPLIST_KEY_CFBundleURLTypes`，
+   Debug/Release 两个配置都有；注意 pbxproj 库会把 dict 列表序列化成
+   Python repr 字符串，必须手工改成标准 OpenStep dict 格式）。
+2. ContentView 增加 `.onOpenURL`：收到 `qrscanner://scan` 时关掉设置 /
+   相册 / 全屏看图，回到扫码界面（关设置页会触发已有的 onChange → resetScan）。
+3. 小组件与控制中心控件改用 `Link(destination: qrscanner://scan)`；
+   扩展不再编 `QRScannerIntents.swift`（从扩展 Sources phase 删掉它的
+   build file），也不再 import AppIntents——扩展里没有 Intent，
+   ExtractAppIntentsMetadata / SSU 步骤直接跳过。
+4. 版本 2.9.3 → 2.9.4，build 410 → 411。
+
 ## 注意
 
 - 控制中心控件和桌面小组件都需要 iOS 18 及以上；iOS 17 的手机上只有主 App，没有小组件。
