@@ -9,7 +9,7 @@
 /* Begin PBXBuildFile section */
 		53191ECF89BD62C380F32650 /* QRScannerWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 683C13820FF12E62773490DF /* QRScannerWidget.appex */; };
 		92F66DB8B01F850A63D4AB5A /* QRScannerWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C94D8C5D56F67A1478B000A0 /* QRScannerWidget.swift */; };
-		97E905C158BFEEC4322F5B83 /* QRScanner/QRScannerIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C95E06A675E8E08769A39028 /* QRScanner/QRScannerIntents.swift */; };
+		97E905C158BFEEC4322F5B83 /* QRScanner/QRScannerIntents.swift in None */ = {isa = PBXBuildFile; fileRef = C95E06A675E8E08769A39028 /* QRScanner/QRScannerIntents.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -372,15 +372,8 @@
 				CURRENT_PROJECT_VERSION = 411;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleURLTypes = (
-					{
-						CFBundleURLName = "com.shidongliang.qrscanner";
-						CFBundleURLSchemes = (
-							qrscanner,
-						);
-					},
-				);
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = QRScanner/Info.plist;
 				INFOPLIST_KEY_NSCameraUsageDescription = "需要相机权限来扫描二维码和条形码\n";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "需要访问位置，用于拍照图片水印显示地址";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "扫描成功后需要保存二维码照片到您的相册";
@@ -417,15 +410,8 @@
 				CURRENT_PROJECT_VERSION = 411;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleURLTypes = (
-					{
-						CFBundleURLName = "com.shidongliang.qrscanner";
-						CFBundleURLSchemes = (
-							qrscanner,
-						);
-					},
-				);
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = QRScanner/Info.plist;
 				INFOPLIST_KEY_NSCameraUsageDescription = "需要相机权限来扫描二维码和条形码\n";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "需要访问位置，用于拍照图片水印显示地址";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "扫描成功后需要保存二维码照片到您的相册";
