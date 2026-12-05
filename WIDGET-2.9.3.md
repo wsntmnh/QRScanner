@@ -90,6 +90,21 @@ Intent 类型，点按静默失败。教训：共享 Intent 必须放在两边�
    INFOPLIST_FILE 从同步文件夹里排除）。修复：把主 App 的 Info.plist
    移到工程根目录 `Info.plist`（同步文件夹外面），INFOPLIST_FILE 改成
    `Info.plist`，并用 pbxproj 库只建文件引用、不建 build file（资源 phase 为空）。
+   但第五次构建又失败（run 47512232083）：还是同一个
+   `Multiple commands produce`——原因是上传脚本只增量更新、从不删除，
+   仓库里还留着上一轮上传的旧 `QRScanner/Info.plist`，同步文件夹照样
+   把它拷进包里。已用 GitHub API 删掉仓库里的 `QRScanner/Info.plist`
+   （commit 8d6b3f9d）。教训：本地移动/删除文件后，必须手动删仓库里的旧文件。
+   但第六次构建又失败（run 47512486066）：`appintentsnltrainingprocessor
+   error: Unable to parse Info.plist`——AppIntents SSU 步骤解析不了
+   真实文件合并出来的主 App Info.plist（和 2.9.3 扩展 plist 不全时同
+   一个报错）。结论：这条路走不通，回到生成式 Info.plist（2.9.3 验证过
+   的流程），并把真实 Info.plist 文件、引用和 INFOPLIST_FILE 全部撤掉
+   （仓库里的根 Info.plist 也已删除）。URL Scheme 改在构建完成后、
+   打包前注入：workflow（build-ipa.yml）和本地脚本（build_ipa.sh）
+   的 unsigned 分支都在 xcodebuild 之后、zip 之前用 PlistBuddy 往
+   QRScanner.app/Info.plist 里写 CFBundleURLTypes（qrscanner），
+   SSU 步骤在构建内已完成，不受影响。
    但第七次构建成功却产出一个 20KB 的空 IPA（run 47512928111）：包里
    只有小组件和 Info.plist，主 App 二进制、资源全没了。查日志发现
    构建只用了 21 秒，主 target 一个 Swift 文件都没编——pbxproj 库在
@@ -102,8 +117,33 @@ Intent 类型，点按静默失败。教训：共享 Intent 必须放在两边�
    另：构建脚本跳过 .github/workflows/（token 权限注释），所以本地改
    的 workflow 一直没传上去，Inject 步骤一次也没跑过。已直接用
    GitHub API 更新仓库里的 build-ipa.yml（commit 769a79af，token 有
-   workflow 权限）。版本不变，仍是 2.9.4 build 411。
+   workflow 权限）。
+   第八次构建成功（run 47513348885）：5,063,211 bytes，验证通过
+   （CFBundleURLTypes 在，权限说明和 Scene 都在）。
 4. 版本 2.9.3 → 2.9.4，build 410 → 411。
+
+## 控制中心图标空白、仍打不开（2.9.5 build 412）
+
+用户装好 2.9.4 后发控制中心截图：QRScanner 控件在，标签「扫码识别」，
+但图标是个空白灰圈，点按还是打不开软件。桌面小组件没提，控制中心是
+重灾区。结论：OpenURLIntent 这条路在真机控制中心上同样不通（或者控件
+是 2.9.3 的旧状态没刷新），图标空白和点按无反应是同一个病根——控件的
+动作解析不了。
+正解（Apple 官方做法）：共享 framework。新建 framework target
+`QRScannerIntents`（bundle com.shidongliang.qrscanner.QRScannerIntents，
+iOS 17.0，APPLICATION_EXTENSION_API_ONLY=YES），OpenScannerIntent 只放在
+里面（public struct + public init），主 App 与扩展都链接它：
+主 App 的 Frameworks phase 链接 + Embed Frameworks phase 嵌进
+QRScanner.app/Frameworks/，扩展的 Frameworks phase 链接（runpath 已有
+@executable_path/../../Frameworks）。桌面小组件与控制中心都改回
+`Button` / `ControlWidgetButton(action: OpenScannerIntent())`。
+URL Scheme（qrscanner://scan）与 ContentView 的 onOpenURL 保留作备用，
+PlistBuddy 注入步骤也保留。旧的 `QRScanner/QRScannerIntents.swift`
+（主 App 模块那份）已删，QRScannerShortcuts.swift 加
+`import QRScannerIntents`。工程改动全用纯文本编辑（pbxproj 库保存会
+丢 phase 引用，2.9.4 的教训），改完用库只读验证：3 个 target、主 App
+5 个 phase、扩展 3 个 phase、framework 2 个 phase、依赖关系都对。
+版本 2.9.4 → 2.9.5，build 411 → 412（三个 target 的配置都同步）。
 
 ## 注意
 
