@@ -37,6 +37,17 @@ if [ "$MODE" = "unsigned" ]; then
     build
 
   APP="build/dd/Build/Products/Release-iphoneos/$SCHEME.app"
+
+  # 注入 URL Scheme（qrscanner://）：Xcode 26.6 的生成式 Info.plist 会静默丢弃
+  # INFOPLIST_KEY_CFBundleURLTypes 的 array-of-dicts 值，改用 PlistBuddy 在打包前
+  # 直接写进已生成的 Info.plist（SSU 步骤已在构建内完成，不受影响）。
+  PLIST="$APP/Info.plist"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$PLIST"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$PLIST"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLName string com.shidongliang.qrscanner" "$PLIST"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$PLIST"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string qrscanner" "$PLIST"
+
   rm -rf build/Payload && mkdir -p build/Payload
   cp -R "$APP" build/Payload/
   (cd build && zip -qr "ipa-unsigned/$SCHEME-unsigned.ipa" Payload)
