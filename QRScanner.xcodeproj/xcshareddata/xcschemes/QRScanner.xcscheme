@@ -20,6 +20,20 @@
                ReferencedContainer = "container:QRScanner.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "5EBE2ECFD4081B20F5287D90"
+               BuildableName = "QRScannerWidget.appex"
+               BlueprintName = "QRScannerWidget"
+               ReferencedContainer = "container:QRScanner.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
