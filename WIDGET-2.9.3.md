@@ -23,10 +23,25 @@
 - 新文件 `QRScannerWidget/QRScannerWidget.swift`（WidgetBundle + 桌面小组件 + 控制中心控件）、
   `QRScannerWidget/Info.plist`。
 - `QRScanner/QRScannerIntents.swift` 增加到扩展 target 的 Sources（主 App 与扩展共用同一份 Intent，
-  不复制两份）。
+  不复制两份）。该文件只放 `OpenScannerIntent` 本身；`QRScannerShortcuts`
+  （AppShortcutsProvider）拆到新建的 `QRScanner/QRScannerShortcuts.swift`，只编进主 App。
 - 主 target 增加 `Embed App Extensions`（dstSubfolderSpec 13，PlugIns）+ 对扩展的 target 依赖；
   scheme 的 BuildAction 增加扩展条目。
 - 版本 2.9.2 → 2.9.3，build 409 → 410（主 target 与扩展一致）。
+
+## 构建失败与修复（run 47508000333）
+
+第一次构建失败在扩展的 `AppIntentsSSUTraining` 步骤：
+`appintentsnltrainingprocessor` 报错 `Unable to parse Info.plist`。
+原因：扩展的 Info.plist 只有 NSExtension 一项，且扩展里还编进了
+`QRScannerShortcuts`（AppShortcutsProvider 属于 App，不属于扩展），
+SSU 处理器找到 AppShortcuts 后去解析 Info.plist 生成训练数据时失败。
+修复（未改版本号，仍是 2.9.3 build 410）：
+1. 扩展 Info.plist 补全标准键（CFBundleDisplayName=QRScanner、CFBundleExecutable、
+   CFBundleIdentifier、CFBundleName、CFBundlePackageType=XPC!、版本、平台、设备族等，
+   其余用 build setting 变量展开）。
+2. `QRScannerShortcuts` 拆到 `QRScannerShortcuts.swift` 只编进主 App；扩展只编
+   `OpenScannerIntent`，SSU 处理器找不到 AppShortcuts 时会直接跳过（与普通小组件扩展一致）。
 
 ## 使用方法（装好后）
 
