@@ -84,6 +84,12 @@ Intent 类型，点按静默失败。教训：共享 Intent 必须放在两边�
    其余键（权限说明、Scene、方向等）仍由 INFOPLIST_KEY_ 设置合并进来，
    并删掉已证实无效的 INFOPLIST_KEY_CFBundleURLTypes。另顺手删掉扩展
    Info.plist 里的 UIDeviceFamily（构建警告说会被 TARGETED_DEVICE_FAMILY 覆盖）。
+   但第四次构建又失败（run 47511973798）：`Multiple commands produce
+   QRScanner.app/Info.plist`——同步文件夹把 `QRScanner/Info.plist` 当成
+   资源文件拷进包里，和 ProcessInfoPlistFile 冲突了（Xcode 不会自动把
+   INFOPLIST_FILE 从同步文件夹里排除）。修复：把主 App 的 Info.plist
+   移到工程根目录 `Info.plist`（同步文件夹外面），INFOPLIST_FILE 改成
+   `Info.plist`，并用 pbxproj 库只建文件引用、不建 build file（资源 phase 为空）。
    版本不变，仍是 2.9.4 build 411；这次构建后要同时验证包里既有
    CFBundleURLTypes 又有权限说明和 Scene，否则说明合并没生效。
 4. 版本 2.9.3 → 2.9.4，build 410 → 411。
