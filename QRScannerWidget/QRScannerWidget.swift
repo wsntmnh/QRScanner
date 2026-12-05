@@ -19,6 +19,14 @@ import WidgetKit
 /// 小组件点按打开扫码界面的地址，主 App 用 onOpenURL 接住
 private let scanURL = URL(string: "qrscanner://scan")!
 
+/// 打开扫码的系统 Intent：OpenURLIntent 只有无参 init，url 是 @Parameter，
+/// 先创建再赋值。点按后系统打开 qrscanner://scan，主 App 接住回到扫码界面。
+private func openScanIntent() -> OpenURLIntent {
+    var intent = OpenURLIntent()
+    intent.url = scanURL
+    return intent
+}
+
 // MARK: - 扩展入口
 
 @main
@@ -88,7 +96,7 @@ struct ScannerControlWidget: ControlWidget {
             // 用系统自带的 OpenURLIntent 打开 qrscanner://scan：
             // 它是 AppIntents 系统自带的类型，不存在自定义 Intent 跨模块
             // 找不到的问题，点按后系统打开链接，主 App 接住回到扫码界面。
-            ControlWidgetButton(action: OpenURLIntent(url: scanURL)) {
+            ControlWidgetButton(action: openScanIntent()) {
                 Label("扫码识别", systemImage: "qrcode.viewfinder")
             }
         }
