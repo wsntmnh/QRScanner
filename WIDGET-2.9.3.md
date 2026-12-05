@@ -240,3 +240,11 @@ Info.plist 里 `CFBundleDisplayName` 为"车架号识别"，桌面上显示的�
 "扫码识别"（小组件文件里的 configurationDisplayName），与主 App
 名字不冲突。版本 2.9.8 → 2.9.9，build 415 → 416（三个 target 的配置
 都同步）。
+
+## 显示名加上版本号（2.9.10 build 417）
+
+用户要求软件名称里带版本号。主 App 两个配置的
+`INFOPLIST_KEY_CFBundleDisplayName` 改成 `"车架号识别 $(MARKETING_VERSION)"`，
+用构建变量引用版本号，桌面上显示"车架号识别 2.9.10"，以后每次升版
+显示名里的版本号自动跟着变，不用再手动改。版本 2.9.9 → 2.9.10，
+build 416 → 417（三个 target 的配置都同步）。
