@@ -47,6 +47,9 @@ if [ "$MODE" = "unsigned" ]; then
   /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLName string com.shidongliang.qrscanner" "$PLIST"
   /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$PLIST"
   /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string qrscanner" "$PLIST"
+  # PlistBuddy 改完会把 plist 写成 XML 格式；Xcode 正常产出的是二进制格式，
+  # 2.9.4/2.9.5 的 XML 版装不上（2.9.3 二进制版能装），转回二进制。
+  plutil -convert binary1 "$PLIST"
 
   rm -rf build/Payload && mkdir -p build/Payload
   cp -R "$APP" build/Payload/
