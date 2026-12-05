@@ -5,12 +5,14 @@
 //  小组件：桌面小组件 + 控制中心控件（iOS 18+）
 //  点一下就打开扫码识别，不经过快捷指令。
 //
-//  打开方式：URL Scheme（qrscanner://scan），不用 AppIntent。
-//  原因：Intent 若同时编进主 App 与扩展两个模块，系统在 App 内找不到
+//  打开方式：URL Scheme（qrscanner://scan），不用自定义 AppIntent。
+//  原因：自定义 Intent 若同时编进主 App 与扩展两个模块，系统在 App 内找不到
 //  扩展那个模块的 Intent 类型，点按会没有反应（2.9.3 的问题）。
-//  URL Scheme 是小组件打开 App 最稳妥的老办法。
+//  桌面小组件用 Link 打开链接；控制中心的内容只能是 ControlWidgetButton，
+//  用系统自带的 OpenURLIntent 打开同一个链接。
 //
 
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -81,7 +83,12 @@ struct ScannerHomeView: View {
 struct ScannerControlWidget: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "ScannerControlWidget") {
-            Link(destination: scanURL) {
+            // 控制中心的内容只能是 ControlWidgetButton / Toggle，Link 不符合
+            // ControlWidgetTemplate 协议（2.9.4 构建失败的教训）。
+            // 用系统自带的 OpenURLIntent 打开 qrscanner://scan：
+            // 它是 AppIntents 系统自带的类型，不存在自定义 Intent 跨模块
+            // 找不到的问题，点按后系统打开链接，主 App 接住回到扫码界面。
+            ControlWidgetButton(action: OpenURLIntent(url: scanURL)) {
                 Label("扫码识别", systemImage: "qrcode.viewfinder")
             }
         }
