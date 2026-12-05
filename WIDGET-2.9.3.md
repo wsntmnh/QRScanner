@@ -229,3 +229,14 @@ build_ipa.sh 的 Inject 步骤整段删除，Info.plist 完全由 Xcode 生成�
 
 注意：装上 2.9.8 后，控制中心里原有的 QRScanner 控件将消失（需用户
 自行从控制中心移除残留项）；桌面小组件保留，重新添加即可使用。
+
+## 应用改名 QRScanner → 车架号识别（2.9.9 build 416）
+
+用户要求把应用名改成"车架号识别"。主 App 两个配置（Debug / Release）
+各加 `INFOPLIST_KEY_CFBundleDisplayName = 车架号识别`，生成的
+Info.plist 里 `CFBundleDisplayName` 为"车架号识别"，桌面上显示的名字
+就改过来了；Bundle ID（com.shidongliang.qrscanner）、target 名、代码
+里的 QRScanner 前缀都不动，改名只影响显示名。桌面小组件的显示名仍是
+"扫码识别"（小组件文件里的 configurationDisplayName），与主 App
+名字不冲突。版本 2.9.8 → 2.9.9，build 415 → 416（三个 target 的配置
+都同步）。
