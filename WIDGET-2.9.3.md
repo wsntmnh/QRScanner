@@ -172,8 +172,60 @@ build_ipa.sh 的 Inject 步骤整段删除，Info.plist 完全由 Xcode 生成�
 
 ## 注意
 
-- 控制中心控件和桌面小组件都需要 iOS 18 及以上；iOS 17 的手机上只有主 App，没有小组件。
+- 桌面小组件需要 iOS 18 及以上；iOS 17 的手机上只有主 App，没有小组件。
+  控制中心控件已在 2.9.8 删除。
 - 小组件是纯启动器，不显示今日已扫数量（要显示需 App Groups 共享数据，涉及
   entitlements 与自签兼容，暂不做）。
 - 未签名 IPA：扩展随主 App 一起打包在 `QRScanner.app/PlugIns/QRScannerWidget.appex`，
   Sideloadly / AltStore 自签时会一并签名。
+
+## 2.9.7 与 2.9.3 的包级比对（2026-12-05 晚，2.9.7 发出后）
+
+2.9.7 发出约半小时用户尚未回复安装结果，提前把两个包逐项比对了一遍，
+免得用户说装不上时再从头查。结论：除 framework 之外没有其他可疑差别。
+
+- 主程序 Info.plist：两者都是二进制格式，无 CFBundleURLTypes；版本
+  2.9.3/410 → 2.9.7/414；Bundle ID、MinimumOSVersion 17.0、设备族都相同。
+- 扩展 Info.plist：二进制，Bundle ID 与 MinimumOSVersion 18.0 相同，
+  NSExtensionPointIdentifier 都是 com.apple.widgetkit-extension。
+- 结构差别只有三处：① 新增 Frameworks/QRScannerIntents.framework
+  （2.9.7/414，MinimumOSVersion 17.0，含 Metadata.appintents，
+  extract.actionsdata 1,312 字节）；② Metadata.appintents 从主程序和扩展
+  里移到了 framework 里；③ 扩展二进制 134,232 → 123,688 字节
+  （Intent 移出去了，正常），主程序二进制 3,364,024 字节基本不变。
+- 主程序与扩展二进制里都能找到 QRScannerIntents / OpenScannerIntent
+  的引用（strings 命中 10 处 / 23 处），framework 本体 91 处，链接关系对。
+- zip 完整性通过；两个包都没有 _CodeSignature 和 embedded.mobileprovision
+  （未签名，符合预期）。
+
+所以如果 2.9.7 仍装不上，剩下的唯一嫌疑就是 framework 本身——下一步
+方向：做一个去掉 framework/小组件的纯主 App 对照包，看能不能装；
+能装则说明自签工具不认嵌 framework 的结构，再想办法（例如把 Intent
+放回主 App 模块、或改回 Shortcuts 路线）。
+
+## 删除控制中心控件、只留桌面小组件（2.9.8 build 415，正式版）
+
+用户决定：控制中心控件不要了，只留桌面小组件；代码优化后发正式版。
+（2.9.7 发出后用户未回复安装结果，直接下了这个决定。）
+
+做了什么：
+
+- `QRScannerWidget/QRScannerWidget.swift`（94 → 75 行）：`ScannerControlWidget`
+  整个结构体删除，`WidgetBundle` 里只剩 `ScannerHomeWidget`；文件头注释
+  同步更新。桌面小组件（小/中两种尺寸）与共享 framework 的
+  `OpenScannerIntent` 不动，点小组件仍直接打开扫码。
+- 全项目 grep 确认：`ScannerControlWidget` / `ControlWidget` 无残留引用。
+- 全代码审计（15 个 Swift 文件，6,777 行，1,083 个声明，声明计数 +
+  SettingsManager / LocationManager / ContentView @State / HistoryManager /
+  RecordStore / ScanRecord / VINOCR / 枚举 case / import / 卫生检查）：
+  唯一可删的是 `ContentView.swift` 的 `.onOpenURL` 处理器（6 行）——2.9.7
+  已删 URL Scheme，它永远不会触发，已随本次一并删除。其余 18 个
+  occ≤1 候选全部是系统回调 / App Intents / WidgetKit 入口误报，保留；
+  全部设置、LocationManager 公共 API、@State、方法、枚举 case、import
+  均在用；无 TODO / FIXME，无 try! / as!，唯一 print 在 `#if DEBUG` 的
+  dlog 里。`ContentView.swift` 2,567 行仍是单文件巨无霸，拆分属重构，
+  按用户既往决定暂不做。
+- 版本 2.9.7 → 2.9.8，build 414 → 415（三个 target 的配置都同步）。
+
+注意：装上 2.9.8 后，控制中心里原有的 QRScanner 控件将消失（需用户
+自行从控制中心移除残留项）；桌面小组件保留，重新添加即可使用。
