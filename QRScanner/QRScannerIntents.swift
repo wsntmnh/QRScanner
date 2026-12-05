@@ -4,6 +4,9 @@
 //
 //  系统级入口：Siri / 快捷指令 / 控制中心（iOS 18 的「快捷指令」控件）
 //  只做一件事——把 App 打开到扫码取景，不涉及任何后台能力。
+//  注意：本文件同时编进主 App 与 QRScannerWidget 扩展，
+//  所以只放 Intent 本身；AppShortcutsProvider 放在 QRScannerShortcuts.swift，
+//  只编进主 App（快捷指令属于 App，不属于扩展）。
 //
 
 import AppIntents
@@ -16,19 +19,5 @@ struct OpenScannerIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         .result()
-    }
-}
-
-struct QRScannerShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
-        AppShortcut(
-            intent: OpenScannerIntent(),
-            phrases: [
-                "用\(.applicationName)扫码",
-                "打开\(.applicationName)扫车架号"
-            ],
-            shortTitle: "扫码识别",
-            systemImageName: "qrcode.viewfinder"
-        )
     }
 }
