@@ -40,7 +40,6 @@
 		37DF9885C26B5BDC28C2CA82 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		4F9A4EF2302E235C008101FA /* QRScanner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = QRScanner.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		683C13820FF12E62773490DF /* QRScannerWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = QRScannerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		892246BA965147453235AFB8 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = Info.plist; sourceTree = SOURCE_ROOT; };
 		C94D8C5D56F67A1478B000A0 /* QRScannerWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerWidget.swift; sourceTree = "<group>"; };
 		C95E06A675E8E08769A39028 /* QRScanner/QRScannerIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScanner/QRScannerIntents.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -57,13 +56,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		E31B1B02FC80E213D21322D4 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -74,7 +66,6 @@
 				F15538684B573E509534637B /* QRScannerWidget */,
 				C95E06A675E8E08769A39028 /* QRScanner/QRScannerIntents.swift */,
 				4F9A4EF3302E235C008101FA /* Products */,
-				892246BA965147453235AFB8 /* Info.plist */,
 			);
 			sourceTree = "<group>";
 		};
@@ -103,9 +94,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 4F9A4EFD302E235E008101FA /* Build configuration list for PBXNativeTarget "QRScanner" */;
 			buildPhases = (
-				4F9A4EEE302E235C008101FA /* Sources */,
 				4F9A4EEF302E235C008101FA /* Frameworks */,
-				4F9A4EF0302E235C008101FA /* Resources */,
 				638F5D65419C2C2E4CF09B7C /* Embed App Extensions */,
 			);
 			buildRules = (
@@ -128,7 +117,6 @@
 			buildConfigurationList = 95DE47B15A8392563C9A6C73 /* Build configuration list for PBXNativeTarget "QRScannerWidget" */;
 			buildPhases = (
 				0C74083BC033A56FAA594320 /* Sources */,
-				E31B1B02FC80E213D21322D4 /* Frameworks */,
 				2875981B80B2B364397FD4A9 /* Resources */,
 			);
 			buildRules = (
@@ -186,13 +174,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		4F9A4EF0302E235C008101FA /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -201,13 +182,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				92F66DB8B01F850A63D4AB5A /* QRScannerWidget.swift in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		4F9A4EEE302E235C008101FA /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -374,8 +348,7 @@
 				CURRENT_PROJECT_VERSION = 411;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = Info.plist;
+				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "需要相机权限来扫描二维码和条形码\n";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "需要访问位置，用于拍照图片水印显示地址";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "扫描成功后需要保存二维码照片到您的相册";
@@ -412,8 +385,7 @@
 				CURRENT_PROJECT_VERSION = 411;
 				DEVELOPMENT_TEAM = J9J58F83KN;
 				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = Info.plist;
+				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "需要相机权限来扫描二维码和条形码\n";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "需要访问位置，用于拍照图片水印显示地址";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "扫描成功后需要保存二维码照片到您的相册";
