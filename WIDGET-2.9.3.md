@@ -72,6 +72,9 @@ Intent 类型，点按静默失败。教训：共享 Intent 必须放在两边�
    内容只能是 ControlWidgetButton / Toggle。修复：桌面小组件继续用 Link，
    控制中心改用 `ControlWidgetButton(action: OpenURLIntent(url: scanURL))`，
    OpenURLIntent 是 AppIntents 系统自带的类型，不存在跨模块找不到的问题。
+   但第二次构建又失败（run 47511192675）：OpenURLIntent 只有无参 init，
+   `url:` 标签是多余的，编译报错 `extraneous argument label 'url:'`。
+   改成先 `OpenURLIntent()` 再给 `intent.url` 赋值（openScanIntent()）。
    版本不变，仍是 2.9.4 build 411。
 4. 版本 2.9.3 → 2.9.4，build 410 → 411。
 
