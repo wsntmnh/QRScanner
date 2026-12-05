@@ -1,0 +1,42 @@
+# 小组件 2.9.3（build 410）
+
+用户要求：增加小组件（接上一步"控制中心快捷方式"——要一个不经过快捷指令、
+直接带 App 图标的原生按钮）。
+
+## 做了什么
+
+新增 Widget Extension target `QRScannerWidget`（iOS 18+，主 App 仍支持 iOS 17）：
+
+- **控制中心控件**：`ScannerControlWidget`（ControlWidget），二维码图标 +「扫码识别」，
+  点一下直接打开扫码界面。
+- **桌面小组件**：`ScannerHomeWidget`（小/中两种尺寸），二维码图标 +「扫码识别」，
+  点一下打开扫码界面。
+- 两个入口都复用主 App 已有的 `OpenScannerIntent`（`openAppWhenRun`，一点即打开 App），
+  不经过快捷指令 App。
+
+## 工程改动（手工改 project.pbxproj，脚本 /tmp/add_widget_target.py）
+
+- 新 target `QRScannerWidget`，productType `com.apple.product-type.app-extension`，
+  bundle ID `com.shidongliang.qrscanner.QRScannerWidget`，deployment target 18.0，
+  `APPLICATION_EXTENSION_API_ONLY = YES`，`INFOPLIST_FILE = QRScannerWidget/Info.plist`
+  （`NSExtensionPointIdentifier = com.apple.widgetkit-extension`）。
+- 新文件 `QRScannerWidget/QRScannerWidget.swift`（WidgetBundle + 桌面小组件 + 控制中心控件）、
+  `QRScannerWidget/Info.plist`。
+- `QRScanner/QRScannerIntents.swift` 增加到扩展 target 的 Sources（主 App 与扩展共用同一份 Intent，
+  不复制两份）。
+- 主 target 增加 `Embed App Extensions`（dstSubfolderSpec 13，PlugIns）+ 对扩展的 target 依赖；
+  scheme 的 BuildAction 增加扩展条目。
+- 版本 2.9.2 → 2.9.3，build 409 → 410（主 target 与扩展一致）。
+
+## 使用方法（装好后）
+
+- 控制中心：下拉控制中心 → 长按空白处 → 添加控制 → 找到「扫码识别」→ 添加。
+- 桌面：长按主屏幕 → 点左上角 + → 搜索「QRScanner」→ 选「扫码识别」小组件 → 添加。
+
+## 注意
+
+- 控制中心控件和桌面小组件都需要 iOS 18 及以上；iOS 17 的手机上只有主 App，没有小组件。
+- 小组件是纯启动器，不显示今日已扫数量（要显示需 App Groups 共享数据，涉及
+  entitlements 与自签兼容，暂不做）。
+- 未签名 IPA：扩展随主 App 一起打包在 `QRScanner.app/PlugIns/QRScannerWidget.appex`，
+  Sideloadly / AltStore 自签时会一并签名。
