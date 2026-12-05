@@ -56,6 +56,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E31B1B02FC80E213D21322D4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -94,7 +101,9 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 4F9A4EFD302E235E008101FA /* Build configuration list for PBXNativeTarget "QRScanner" */;
 			buildPhases = (
+				4F9A4EEE302E235C008101FA /* Sources */,
 				4F9A4EEF302E235C008101FA /* Frameworks */,
+				4F9A4EF0302E235C008101FA /* Resources */,
 				638F5D65419C2C2E4CF09B7C /* Embed App Extensions */,
 			);
 			buildRules = (
@@ -117,6 +126,7 @@
 			buildConfigurationList = 95DE47B15A8392563C9A6C73 /* Build configuration list for PBXNativeTarget "QRScannerWidget" */;
 			buildPhases = (
 				0C74083BC033A56FAA594320 /* Sources */,
+				E31B1B02FC80E213D21322D4 /* Frameworks */,
 				2875981B80B2B364397FD4A9 /* Resources */,
 			);
 			buildRules = (
@@ -174,6 +184,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		4F9A4EF0302E235C008101FA /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -182,6 +199,13 @@
 			buildActionMask = 2147483647;
 			files = (
 				92F66DB8B01F850A63D4AB5A /* QRScannerWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4F9A4EEE302E235C008101FA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
