@@ -321,6 +321,19 @@ struct DataExportView: View {
     @State private var importMessage = ""
     @State private var importTitle = "导入结果"
     @State private var showImportAlert = false
+    /// 备份密码是否已设置（钥匙串里有没有），行尾显示“已设置 / 未设置”
+    @State private var backupPasswordSet = BackupPasswordStore.password != nil
+    /// 设置备份密码的弹层：两次输入的新密码
+    @State private var showSetPasswordAlert = false
+    @State private var newPassword = ""
+    @State private var confirmPassword = ""
+    /// 设完密码后直接去导出（从导出按钮点进来时为 true，单纯改密码时为 false）
+    @State private var setPasswordThenExport = false
+    /// 导入加密备份时输入密码的弹层
+    @State private var showImportPasswordAlert = false
+    @State private var importPassword = ""
+    /// 等密码的加密备份数据（用户输完密码后拿它解密导入）
+    @State private var pendingImportData: Data?
     /// 备份相关弹层统一走一个 sheet，挂在下面的导出按钮上：弹层必须有真实的行视图做宿主，
     /// 挂在 Group 上会被 List 拍平，点了只改状态、弹层一直出不来（之前“导入没反应”就是这个）
     private enum BackupSheet: Identifiable {
@@ -536,11 +549,26 @@ struct DataExportView: View {
         }
     }
 
-    /// 导入备份文件：读取 → 合并 → 提示结果
+    /// 导入备份文件：读取 →（加密的先解密）→ 合并 → 提示结果
     private func handleImport(_ url: URL) {
         guard let data = try? Data(contentsOf: url) else {
-            importMessage = "文件读取失败，请确认选中的是本 App 导出的 JSON 备份"
+            importMessage = "文件读取失败，请确认选中的是本 App 导出的备份"
             showImportAlert = true
+            return
+        }
+        if BackupCrypto.isEncrypted(data) {
+            // 加密备份：先试钥匙串里的密码
+            if let password = BackupPasswordStore.password,
+               let outcome = backup.importEncryptedBackupData(data, password: password) {
+                loadBrands()
+                importMessage = "导入完成：新增 \(outcome.added) 条记录、\(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置；备份文件共 \(outcome.total) 条"
+                showImportAlert = true
+                return
+            }
+            // 钥匙串里没有密码，或密码不对，让用户输入
+            pendingImportData = data
+            importPassword = ""
+            showImportPasswordAlert = true
             return
         }
         if let outcome = backup.importBackupData(data) {
@@ -548,6 +576,74 @@ struct DataExportView: View {
             importMessage = "导入完成：新增 \(outcome.added) 条记录、\(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置；备份文件共 \(outcome.total) 条"
         } else {
             importMessage = "这个文件不是本 App 的备份格式"
+        }
+        showImportAlert = true
+    }
+
+    /// 导出备份文件：生成加密备份，弹分享 / 保存
+    private func exportBackup() {
+        if let url = backup.makeBackupFile() {
+            backupSheet = .export(url)
+        } else {
+            importTitle = "备份失败"
+            importMessage = "备份文件生成失败，请稍后重试"
+            showImportAlert = true
+        }
+    }
+
+    /// 保存备份密码（设密码 / 改密码共用）：两次输入要一致，存钥匙串。
+    /// 从导出按钮点进来时，设完直接去导出。
+    private func saveBackupPassword() {
+        let password = newPassword.trimmingCharacters(in: .whitespaces)
+        guard !password.isEmpty else {
+            importTitle = "设置失败"
+            importMessage = "备份密码不能为空"
+            showImportAlert = true
+            setPasswordThenExport = false
+            return
+        }
+        guard password == confirmPassword else {
+            importTitle = "设置失败"
+            importMessage = "两次输入的密码不一致"
+            showImportAlert = true
+            setPasswordThenExport = false
+            return
+        }
+        if BackupPasswordStore.save(password) {
+            backupPasswordSet = true
+            newPassword = ""
+            confirmPassword = ""
+            if setPasswordThenExport {
+                setPasswordThenExport = false
+                // 弹层刚关，直接弹分享会顶掉，下一轮再弹
+                DispatchQueue.main.async { exportBackup() }
+            } else {
+                importTitle = "已设置"
+                importMessage = "备份密码已设置，今后导出的备份都会加密。改密码后，旧备份仍需用旧密码打开。"
+                showImportAlert = true
+            }
+        } else {
+            importTitle = "设置失败"
+            importMessage = "密码保存失败，请稍后重试"
+            showImportAlert = true
+            setPasswordThenExport = false
+        }
+    }
+
+    /// 用户输完导入密码：解密成功就导入，并把密码存进钥匙串（下次不用再输）；
+    /// 解密失败就是密码不对。
+    private func submitImportPassword() {
+        guard let data = pendingImportData else { return }
+        let password = importPassword
+        importPassword = ""
+        if let outcome = backup.importEncryptedBackupData(data, password: password) {
+            BackupPasswordStore.save(password)
+            backupPasswordSet = true
+            pendingImportData = nil
+            loadBrands()
+            importMessage = "导入完成：新增 \(outcome.added) 条记录、\(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置；备份文件共 \(outcome.total) 条"
+        } else {
+            importMessage = "密码不正确，这个备份打不开"
         }
         showImportAlert = true
     }
@@ -736,14 +832,16 @@ struct DataExportView: View {
             }
 
             Section(header: Text("备份文件"),
-                    footer: Text("导出的 JSON 含全部扫描记录、品牌前缀与设置。存到「文件」App 或发给自己；换机 / 重装后用「导入备份文件」恢复。")) {
+                    footer: Text("备份文件已加密，没有密码打不开。导出的文件存到「文件」App 或发给自己；换机 / 重装后用「导入备份文件」恢复，第一次导入要输入备份密码。旧的明文 JSON 备份照常能导入。")) {
                 Button {
-                    if let url = backup.makeBackupFile() {
-                        backupSheet = .export(url)
+                    if BackupPasswordStore.password == nil {
+                        // 没设过备份密码，先设密码再导出
+                        newPassword = ""
+                        confirmPassword = ""
+                        setPasswordThenExport = true
+                        showSetPasswordAlert = true
                     } else {
-                        importTitle = "备份失败"
-                        importMessage = "备份文件生成失败，请稍后重试"
-                        showImportAlert = true
+                        exportBackup()
                     }
                 } label: {
                     Label("导出备份文件", systemImage: "square.and.arrow.up")
@@ -754,7 +852,7 @@ struct DataExportView: View {
                     case .export(let url):
                         ExportPicker(url: url)
                     case .picker:
-                        DocumentPicker(contentTypes: [.json]) { url in
+                        DocumentPicker(contentTypes: [.json, .data]) { url in
                             handleImport(url)
                         }
                     }
@@ -764,11 +862,51 @@ struct DataExportView: View {
                 } message: {
                     Text(importMessage)
                 }
+                .alert("设置备份密码", isPresented: $showSetPasswordAlert) {
+                    SecureField("备份密码", text: $newPassword)
+                    SecureField("再输入一次", text: $confirmPassword)
+                    Button("确定") {
+                        saveBackupPassword()
+                    }
+                    Button("取消", role: .cancel) {
+                        setPasswordThenExport = false
+                        newPassword = ""
+                        confirmPassword = ""
+                    }
+                } message: {
+                    Text("备份文件将用这个密码加密，没有密码打不开。请记好密码，忘了就恢复不了。")
+                }
+                .alert("输入备份密码", isPresented: $showImportPasswordAlert) {
+                    SecureField("备份密码", text: $importPassword)
+                    Button("确定") {
+                        submitImportPassword()
+                    }
+                    Button("取消", role: .cancel) {
+                        pendingImportData = nil
+                        importPassword = ""
+                    }
+                } message: {
+                    Text("这个备份文件已加密，请输入导出时设置的备份密码。")
+                }
 
                 Button {
                     backupSheet = .picker
                 } label: {
                     Label("导入备份文件", systemImage: "square.and.arrow.down")
+                }
+
+                Button {
+                    newPassword = ""
+                    confirmPassword = ""
+                    setPasswordThenExport = false
+                    showSetPasswordAlert = true
+                } label: {
+                    HStack {
+                        Label("备份密码", systemImage: "lock")
+                        Spacer()
+                        Text(backupPasswordSet ? "已设置" : "未设置")
+                            .foregroundColor(.secondary)
+                    }
                 }
             }
         }
