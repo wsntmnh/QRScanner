@@ -30,13 +30,25 @@ final class BackupFileManager {
         return try? JSONEncoder().encode(snapshot)
     }
 
-    /// 生成可直接分享 / 存进「文件」App 的备份文件
+    /// 生成可直接分享 / 存进「文件」App 的备份文件。
+    /// 有备份密码时加密成 .qrbackup（没有密码打不开）；没设密码时退回明文 .json。
+    /// 界面层会在导出前拦住让用户先设密码，所以正常流程一定是加密的。
     func makeBackupFile() -> URL? {
-        guard let data = makeBackupData() else { return nil }
+        guard let jsonData = makeBackupData() else { return nil }
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmm"
-        let name = "QRScanner-备份-\(formatter.string(from: Date())).json"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        let stamp = formatter.string(from: Date())
+        let fileName: String
+        let data: Data
+        if let password = BackupPasswordStore.password,
+           let encrypted = BackupCrypto.encrypt(jsonData, password: password) {
+            fileName = "QRScanner-备份-\(stamp).qrbackup"
+            data = encrypted
+        } else {
+            fileName = "QRScanner-备份-\(stamp).json"
+            data = jsonData
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
         do {
             try data.write(to: url, options: .atomic)
             return url
@@ -47,7 +59,14 @@ final class BackupFileManager {
 
     // MARK: - 导入
 
-    /// 从备份文件恢复：记录去重合并、品牌只补缺、设置覆盖
+    /// 用密码解密加密备份再导入。密码不对或文件损坏返回 nil。
+    func importEncryptedBackupData(_ data: Data, password: String) -> (added: Int, brands: Int, settings: Int, total: Int)? {
+        guard let jsonData = BackupCrypto.decrypt(data, password: password) else { return nil }
+        return importBackupData(jsonData)
+    }
+
+    /// 从备份文件恢复：记录去重合并、品牌只补缺、设置覆盖。
+    /// 只处理明文 JSON（旧备份）；加密备份先走 importEncryptedBackupData 解密。
     func importBackupData(_ data: Data) -> (added: Int, brands: Int, settings: Int, total: Int)? {
         guard let snapshot = decode(data) else { return nil }
         let outcome = HistoryManager.shared.importRecords(snapshot.records)
