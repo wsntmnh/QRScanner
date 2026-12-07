@@ -943,10 +943,48 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         self.pendingWatermarkContent = watermarkContent
 
         // 识别到车架号那一刻镜头往往还在追焦（连续自动对焦 + 手刚举稳），
-        // 立刻拍就是糊的。等镜头停稳再拍，最多等 1 秒；手动对焦锁定了就不用等。
+        // 立刻拍就是糊的。先对扫码框中心单次对焦（钢印字小、反差低，连续自动
+        // 对焦常常对到背景上），再等镜头停稳，最多等 1 秒；手动对焦锁定了就不用等。
+        // 刚触发对焦时 isAdjustingFocus 可能还没置位，先等 0.15 秒再开始轮询，
+        // 避免镜头还没动就直接拍。
         focusWaitGeneration += 1
         let generation = focusWaitGeneration
-        waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: Date().addingTimeInterval(1.0))
+        let deadline = Date().addingTimeInterval(1.0)
+        if !isManualFocus {
+            focusOnScanCenter()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                self?.waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: deadline)
+            }
+        } else {
+            waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: deadline)
+        }
+    }
+
+    /// 拍照前对扫码框中心单次对焦：钢印字小、反差低，连续自动对焦常常对到背景上，
+    /// 等 isAdjustingFocus 停稳也未必是对在车架号上。手动对焦模式下不改动（用户已锁焦）。
+    private func focusOnScanCenter() {
+        guard !isManualFocus, let device = device, let previewLayer = previewLayer else { return }
+        let center: CGPoint
+        if let rect = scanRegionInView, !rect.isEmpty {
+            center = CGPoint(x: rect.midX, y: rect.midY)
+        } else {
+            center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        }
+        let converted = previewLayer.captureDevicePointConverted(fromLayerPoint: center)
+        let focusPoint = CGPoint(
+            x: min(max(converted.x, 0.05), 0.95),
+            y: min(max(converted.y, 0.05), 0.95)
+        )
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+            if device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus) {
+                device.focusPointOfInterest = focusPoint
+                device.focusMode = .autoFocus
+            }
+        } catch {
+            dlog("拍照前对焦失败: \(error.localizedDescription)")
+        }
     }
 
     /// 等镜头停稳再拍：每 0.1 秒看一次 isAdjustingFocus，停稳或到 1 秒上限就拍。
@@ -964,6 +1002,12 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
     private func takePhotoNow(photoOutput: AVCapturePhotoOutput) {
         let settings = AVCapturePhotoSettings()
+        // 全分辨率：会话预设是 720p/1080p 时（照片清晰度设了低/中档），不开启
+        // 高分辨率的话照片只按会话分辨率拍，本身就是糊的；开启后按传感器全像素拍，
+        // 再由 processPhoto 按档位缩放，缩下来反而更锐。
+        if photoOutput.isHighResolutionCaptureEnabled {
+            settings.isHighResolutionPhotoEnabled = true
+        }
         // 闪光灯按设置里的模式来（自动/开/关）；无闪光灯的机型/前置镜头直接赋 .auto 会抛异常，
         // 必须先判断能力，不支持的档位就不设（保持系统默认）
         let desiredFlash: AVCaptureDevice.FlashMode
@@ -984,6 +1028,13 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
     // MARK: - AVCapturePhotoCaptureDelegate
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
+        // 照片已拍完，对焦回到连续自动对焦，下一辆车换距离也能对上
+        // （手动对焦模式下 applyFocusMode 会保持用户锁定的焦距，不会改动）
+        defer {
+            if let device = device {
+                applyFocusMode(on: device)
+            }
+        }
         // 修复：拍照失败时通过回调通知 SwiftUI 恢复界面，避免永久卡在"正在生成预览..."
         if let error = error {
             dlog("拍照失败: \(error.localizedDescription)")
