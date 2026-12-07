@@ -115,6 +115,23 @@ struct ScanRecord: Identifiable, Codable, Equatable {
         guard value.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
         return value
     }
+
+    /// 车架号完整性校验：17 位、字符合法、校验位正确。
+    /// 返回 nil 表示完整；否则返回一条可直接提示用户的缺失原因。
+    static func incompleteReason(_ vin: String) -> String? {
+        let value = vin.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if value.count != 17 {
+            return "车架号不完整，应为 17 位（当前 \(value.count) 位），请重新扫描"
+        }
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHJKLMNPRSTUVWXYZ0123456789")
+        guard value.unicodeScalars.allSatisfy({ allowed.contains($0) }) else {
+            return "车架号有无效字符，请重新扫描"
+        }
+        guard isValidCheckDigit(value) else {
+            return "车架号校验不正确，请重新扫描"
+        }
+        return nil
+    }
     
     var formattedTime: String {
         ScanRecord.sharedFormatter.string(from: timestamp)
