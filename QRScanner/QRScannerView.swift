@@ -948,52 +948,23 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         self.pendingWatermarkContent = watermarkContent
 
         // 识别到车架号那一刻镜头往往还在追焦（连续自动对焦 + 手刚举稳），
-        // 立刻拍就是糊的。拍照前对扫码框中心多次对焦（钢印字小、反差低，
-        // 隔着玻璃时单次对焦容易对到反光 / 水珠上，多对几次提高对上标签的概率），
-        // 每轮都等停稳，最多等 3 秒；手动对焦锁定了就不用等。
+        // 立刻拍就是糊的。先对扫码框中心单次对焦（钢印字小、反差低，连续自动
+        // 对焦常常对到背景上），再等镜头停稳再拍；手动对焦锁定了就不用等。
+        // 刚触发对焦时 isAdjustingFocus 可能还没置位，先等 0.15 秒再开始轮询，
+        // 避免镜头还没动就直接拍。
         focusWaitGeneration += 1
         let generation = focusWaitGeneration
-        let deadline = Date().addingTimeInterval(3.0)
+        // 隔着车窗玻璃拍标签时自动对焦要找更久（反光 / 水珠会干扰），
+        // 最多等 1.5 秒，给镜头留够时间对上标签
+        let deadline = Date().addingTimeInterval(1.5)
         if !isManualFocus {
-            runFocusRounds(round: 1, totalRounds: 3, photoOutput: photoOutput, generation: generation, deadline: deadline)
+            focusOnScanCenter()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                self?.waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: deadline)
+            }
         } else {
             waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: deadline)
         }
-    }
-
-    /// 多次对焦：一轮 = 对扫码框中心单次对焦 + 等停稳；连做 totalRounds 轮，
-    /// 最后一轮停稳后直接拍照。新的拍照请求会让旧的等待链过期
-    ///（generation 对不上就直接丢弃），不会连拍两张。
-    private func runFocusRounds(round: Int, totalRounds: Int, photoOutput: AVCapturePhotoOutput, generation: Int, deadline: Date) {
-        guard generation == focusWaitGeneration else { return }
-        guard Date() < deadline else {
-            // 超时了，直接拍，别让用户一直等
-            takePhotoNow(photoOutput: photoOutput)
-            return
-        }
-        guard round <= totalRounds else {
-            takePhotoNow(photoOutput: photoOutput)
-            return
-        }
-        focusOnScanCenter()
-        // 刚触发对焦时 isAdjustingFocus 可能还没置位，等 0.15 秒再开始轮询，
-        // 避免镜头还没动就直接拍
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            self?.waitForFocusRound(round: round, totalRounds: totalRounds, photoOutput: photoOutput, generation: generation, deadline: deadline, roundDeadline: Date().addingTimeInterval(0.8))
-        }
-    }
-
-    /// 等本轮对焦停稳（或到本轮 0.8 秒上限），然后进下一轮
-    private func waitForFocusRound(round: Int, totalRounds: Int, photoOutput: AVCapturePhotoOutput, generation: Int, deadline: Date, roundDeadline: Date) {
-        guard generation == focusWaitGeneration else { return }
-        if let device, device.isAdjustingFocus, Date() < roundDeadline, Date() < deadline {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-                self?.waitForFocusRound(round: round, totalRounds: totalRounds, photoOutput: photoOutput, generation: generation, deadline: deadline, roundDeadline: roundDeadline)
-            }
-            return
-        }
-        // 本轮停稳（或超时），进下一轮
-        runFocusRounds(round: round + 1, totalRounds: totalRounds, photoOutput: photoOutput, generation: generation, deadline: deadline)
     }
 
     /// 拍照前对扫码框中心单次对焦：钢印字小、反差低，连续自动对焦常常对到背景上，
@@ -1016,12 +987,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             defer { device.unlockForConfiguration() }
             if device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus) {
                 device.focusPointOfInterest = focusPoint
-                // 多次对焦要每轮都重新触发：如果已经是 .autoFocus，
-                // 直接再赋一次可能不重新对焦，先切到连续自动对焦再切回单次对焦，
-                // 强制重新对一次
-                if device.focusMode == .autoFocus, device.isFocusModeSupported(.continuousAutoFocus) {
-                    device.focusMode = .continuousAutoFocus
-                }
                 device.focusMode = .autoFocus
             }
         } catch {
