@@ -240,6 +240,11 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         scanLock.lock()
         hasScanned = false
         scanLock.unlock()
+        // 兜底：不管上一次拍照的对焦有没有恢复，这里都回到连续自动对焦，
+        // 否则单次对焦 / 锁定一旦残留，下一辆车再怎么对都不会动，看起来就是“自动对焦坏了”
+        if let device = device {
+            applyFocusMode(on: device)
+        }
         startSessionIfNeeded()
     }
 
@@ -1003,6 +1008,18 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     private func takePhotoNow(photoOutput: AVCapturePhotoOutput) {
+        // 对上焦后把焦点锁住，曝光期间焦点不再漂移（隔着玻璃时连续自动对焦
+        // 容易被反光 / 水珠带跑）；拍完由 didFinishProcessingPhoto 恢复连续自动对焦。
+        // 手动对焦模式下不动（用户已锁焦）。
+        if !isManualFocus, let device = device, device.isFocusModeSupported(.locked) {
+            do {
+                try device.lockForConfiguration()
+                device.focusMode = .locked
+                device.unlockForConfiguration()
+            } catch {
+                dlog("锁定对焦失败: \(error.localizedDescription)")
+            }
+        }
         let settings = AVCapturePhotoSettings()
         // 全分辨率：会话预设是 720p/1080p 时（照片清晰度设了低/中档），不开启
         // 高分辨率的话照片只按会话分辨率拍，本身就是糊的；开启后按传感器全像素拍，
