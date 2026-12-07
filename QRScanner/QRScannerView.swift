@@ -949,7 +949,9 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         // 避免镜头还没动就直接拍。
         focusWaitGeneration += 1
         let generation = focusWaitGeneration
-        let deadline = Date().addingTimeInterval(1.0)
+        // 隔着车窗玻璃拍标签时自动对焦要找更久（反光 / 水珠会干扰），
+        // 最多等 1.5 秒，给镜头留够时间对上标签
+        let deadline = Date().addingTimeInterval(1.5)
         if !isManualFocus {
             focusOnScanCenter()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
