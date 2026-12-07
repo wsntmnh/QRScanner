@@ -65,18 +65,20 @@ enum VINOCR {
         }
 
         var results: [(String, Float)] = []
-        for observation in request.results ?? [] {
+        let observations = request.results ?? []
+        for observation in observations {
             for candidate in observation.topCandidates(3) {
                 let text = candidate.string
                 if !text.isEmpty {
                     results.append((text, candidate.confidence))
                 }
             }
-            // 钢印常被反光切成两段：把同一张图的所有行拼起来再找一次
-            let joined = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined()
-            if !joined.isEmpty {
-                results.append((joined, observation.confidence))
-            }
+        }
+        // 钢印常被反光切成两段：把同一张图的所有行拼起来再找一次
+        let joined = observations.compactMap { $0.topCandidates(1).first?.string }.joined()
+        if !joined.isEmpty {
+            let maxConfidence = observations.map { $0.confidence }.max() ?? 0
+            results.append((joined, maxConfidence))
         }
         return results
     }
@@ -129,8 +131,40 @@ enum VINOCR {
             }
         }
 
-        return found.map { Candidate(vin: $0.key, score: $0.value) }
+        var sorted = found.map { Candidate(vin: $0.key, score: $0.value) }
             .sorted { $0.score > $1.score }
+        // 最好的候选校验位不对时，试一次单字纠错；纠正后分数 15，
+        // 低于自然有效的 16，仍需连续两次读到同一个号才放行。
+        if let top = sorted.first, !ScanRecord.isValidCheckDigit(top.vin),
+           let corrected = correctedVIN(top.vin) {
+            sorted.insert(Candidate(vin: corrected, score: 15), at: 0)
+        }
+        return sorted
+    }
+
+    /// 校验位纠错：最好的候选如果校验位不对，试着把单个字符换成钢印 OCR
+    /// 常见的混淆字（5↔S、8↔B、2↔Z、6↔G），换完校验位对得上才认。
+    /// 校验位是 1/11 的强校验，单个换字能对上基本就是认错了那一位；
+    /// 纠正后的分数给 15（低于自然有效的 16），需要连续两次读到同一个号才放行。
+    private static func correctedVIN(_ vin: String) -> String? {
+        let confusions: [Character: Character] = [
+            "5": "S", "S": "5",
+            "8": "B", "B": "8",
+            "2": "Z", "Z": "2",
+            "6": "G", "G": "6",
+        ]
+        let chars = Array(vin)
+        for i in chars.indices {
+            guard let alt = confusions[chars[i]] else { continue }
+            var fixed = chars
+            fixed[i] = alt
+            let candidate = String(fixed)
+            guard isVINCharSet(candidate) else { continue }
+            if ScanRecord.isValidCheckDigit(candidate) {
+                return candidate
+            }
+        }
+        return nil
     }
 
     private static func isVINCharSet(_ vin: String) -> Bool {
