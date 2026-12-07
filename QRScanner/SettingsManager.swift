@@ -101,12 +101,10 @@ class SettingsManager: ObservableObject {
             }
         }
         
-        /// ✅ 是否开启锐化提升画面清晰度
+        /// ✅ 是否开启锐化提升画面清晰度：缩放会把字磨虚，低/中档缩得最多，
+        /// 最需要锐化补回来，所以全部档位都开
         var enableSharpen: Bool {
-            switch self {
-            case .low, .medium: return false
-            case .high, .photo: return true
-            }
+            return true
         }
         
         var description: String {
@@ -446,6 +444,11 @@ class SettingsManager: ObservableObject {
         
         let newSize = CGSize(width: originalSize.width * scale, height: originalSize.height * scale)
         UIGraphicsBeginImageContextWithOptions(newSize, true, image.scale)
+        // 高质量插值：默认的线性插值把 4032px 缩到 1280/1920 时字会发虚，
+        // .high 用更好的重采样，缩下来的字更锐
+        if let context = UIGraphicsGetCurrentContext() {
+            context.interpolationQuality = .high
+        }
         image.draw(in: CGRect(origin: .zero, size: newSize))
         let scaled = UIGraphicsGetImageFromCurrentImageContext()
         UIGraphicsEndImageContext()
