@@ -761,24 +761,29 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     /// 框内画面（已裁好）上跑一次文字识别：一次把三个方向都试了（钢印常常竖排），
-    /// 方向按常见程度排（横排 .up 最先），认到就停，不用等下一轮。
-    /// 原来是每轮只试一个方向、3 秒转一圈，竖排钢印最慢要 3 秒才轮到，太慢；
-    /// 改回一次全试是费电一点，但识别快是第一位的（2.7.2 的定位省电已把大头省下来了）
+    /// 方向按常见程度排（横排 .up 最先），校验位对得上就停，不用等下一轮。
+    /// 原来是 .fast 一认到就直接返回，低分误读会抢占本该认对的号（fast 认错一个
+    /// 字符、校验位就对不上，之后要连续两次读到同一个错号才放行，常常就一直认不出来）；
+    /// 现在：fast 三个方向都试、只认高分（score ≥ 16，校验位正确）才立即返回，
+    /// 否则再补 accurate 三个方向，取分数最高的一条。
     private func recognizeVIN(in scanImage: CGImage) -> (vin: String, score: Int)? {
         let orientations: [CGImagePropertyOrientation] = [.up, .right, .left]
         // 先走 .fast：钢印字大、笔画实，fast 大多能认出来，速度是 accurate 的 3~5 倍
+        var best: (vin: String, score: Int)?
         for orientation in orientations {
             if let fast = runVINOCR(on: scanImage, orientation: orientation, level: .fast) {
-                return fast
+                if fast.score >= 16 { return fast }
+                if best == nil || fast.score > best!.score { best = fast }
             }
         }
-        // fast 全没认到再补一次 accurate，保证难认的钢印不漏
+        // fast 只认到低分号，或什么都没认到，补一次 accurate 再比一次
         for orientation in orientations {
-            if let accurate = runVINOCR(on: scanImage, orientation: orientation, level: .accurate) {
-                return accurate
+            if let accurate = runVINOCR(on: scanImage, orientation: orientation, level: .accurate),
+               best == nil || accurate.score > best!.score {
+                best = accurate
             }
         }
-        return nil
+        return best
     }
 
     private func runVINOCR(
