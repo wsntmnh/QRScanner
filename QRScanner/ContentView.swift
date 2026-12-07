@@ -776,6 +776,13 @@ struct ContentView: View {
             normalized = ScanRecord.vinString(from: result) ?? result
         }
 
+        // 车架号通道：认到以后再校验一次完整性，缺位 / 错字直接提示重扫，不入库
+        if symbology.contains("车架号"), let reason = ScanRecord.incompleteReason(normalized) {
+            showError(message: reason)
+            scannerController?.resetScan()
+            return
+        }
+
         // 同样的数据只记一次：相机几秒内反复上报同一条 → 直接跳过
         if source == .camera, HistoryManager.shared.hasRecentRecord(content: normalized, within: 5) {
             // 不重复入库，但把内容照旧复制到剪贴板，方便直接粘贴使用
@@ -1151,6 +1158,12 @@ struct ContentView: View {
 
     private func handleVINRecognized(vin: String, image: UIImage?, source: ScanRecord.ScanSource) {
         let normalized = ScanRecord.vinInText(vin) ?? vin
+        // 完整性校验：缺位 / 错字直接提示重扫，不入库
+        if let reason = ScanRecord.incompleteReason(normalized) {
+            showError(message: reason)
+            scannerController?.resetScan()
+            return
+        }
         scanThumb = image
 
         if HistoryManager.shared.hasRecentRecord(content: normalized, within: 5) {
