@@ -68,6 +68,8 @@ struct ContentView: View {
     @State private var scanThumb: UIImage?
     /// 只为在结果里显示照片而拍的这一张：不进预览、不保存
     @State private var captureForThumbOnly = false
+    /// 当前预览是否来自手动拍照：是才在点「保存到相册」后走剪贴板车架号确认
+    @State private var manualPhotoPreview = false
 
     var body: some View {
         ZStack {
@@ -503,7 +505,7 @@ struct ContentView: View {
                     image: image,
                     content: successMessage,
                     isSaving: isSavingPhoto,
-                    onSave: { savePreviewPhoto(image: image) },
+                    onSave: { confirmSavePreviewPhoto(image: image) },
                     onCancel: { dismissPreview() }
                 )
                 .transition(.opacity)
@@ -534,12 +536,16 @@ struct ContentView: View {
             Text(errorMessage)
         }
         .alert("确认车架号", isPresented: $showManualVINConfirm) {
-            Button("确认拍照") {
-                takeManualPhoto(watermarkContent: manualVINToConfirm)
+            Button("确认添加") {
+                addVINAndSavePreviewPhoto()
             }
-            Button("取消", role: .cancel) {}
+            Button("不添加", role: .cancel) {
+                if let image = previewImage {
+                    savePreviewPhoto(image: image)
+                }
+            }
         } message: {
-            Text("剪贴板里的车架号：\n\(manualVINToConfirm)\n\n确认后拍照，水印里会带上这个车架号。")
+            Text("剪贴板里的车架号：\n\(manualVINToConfirm)\n\n确认后水印里加上这个车架号再保存。")
         }
         .simultaneousGesture(
             MagnificationGesture()
@@ -962,6 +968,8 @@ struct ContentView: View {
             }
             return
         }
+        // 走到这里的是手动拍照（扫码的照片要么只作展示，要么先选方向）
+        manualPhotoPreview = true
         showPreviewPhoto(image)
     }
 
@@ -994,6 +1002,34 @@ struct ContentView: View {
         }
         showError(message: message)
         resetScanFlag = true
+    }
+
+    // MARK: - 保存预览照片前：手动拍照且开关开时，先确认剪贴板车架号再保存
+    private func confirmSavePreviewPhoto(image: UIImage) {
+        guard manualPhotoPreview, settings.manualPhotoVIN else {
+            savePreviewPhoto(image: image)
+            return
+        }
+        guard let vin = ScanRecord.vinInText(UIPasteboard.general.string ?? ""),
+              ScanRecord.incompleteReason(vin) == nil else {
+            // 剪贴板里没有可用的车架号：直接按原图保存
+            savePreviewPhoto(image: image)
+            return
+        }
+        manualVINToConfirm = vin
+        showManualVINConfirm = true
+    }
+
+    /// 确认添加车架号：用拍照原图重绘水印（带车架号），与扫码自动拍照的水印样式一致
+    private func addVINAndSavePreviewPhoto() {
+        guard let image = previewImage else { return }
+        if let raw = pendingRawPhoto, let rawImage = UIImage(data: raw),
+           let redone = scannerController?.watermarked(rawImage, content: manualVINToConfirm, direction: nil) {
+            savePreviewPhoto(image: redone)
+            return
+        }
+        // 原图丢失时退回直接保存
+        savePreviewPhoto(image: image)
     }
 
     // MARK: - 保存预览照片
@@ -1047,6 +1083,7 @@ struct ContentView: View {
 
     // MARK: - 关闭预览，恢复扫描
     private func dismissPreview() {
+        manualPhotoPreview = false
         withAnimation {
             showPreview = false
             previewImage = nil
@@ -1066,22 +1103,12 @@ struct ContentView: View {
     }
 
     // MARK: - 手动拍照（无需扫码，直接拍摄水印照片）
-    // 剪贴板里有车架号时先弹确认，确认后水印里带上该车架号（与扫码自动拍照的水印样式一致）；
-    // 剪贴板里没有车架号时直接拍（无车架号水印），与之前一致
+    // 先直接拍照进预览；车架号不在拍照前确认，等预览里点「保存到相册」后再确认添加
     private func capturePhotoManually() {
         // 触感反馈
         let impact = UIImpactFeedbackGenerator(style: .medium)
         impact.impactOccurred()
 
-        if settings.manualPhotoVIN, let vin = ScanRecord.vinInText(UIPasteboard.general.string ?? "") {
-            if let reason = ScanRecord.incompleteReason(vin) {
-                showError(message: reason.replacingOccurrences(of: "请重新扫描", with: "请检查剪贴板内容"))
-                return
-            }
-            manualVINToConfirm = vin
-            showManualVINConfirm = true
-            return
-        }
         takeManualPhoto(watermarkContent: nil)
     }
 
