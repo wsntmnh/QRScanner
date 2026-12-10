@@ -1109,14 +1109,14 @@ struct ContentView: View {
         let impact = UIImpactFeedbackGenerator(style: .medium)
         impact.impactOccurred()
 
-        takeManualPhoto(watermarkContent: nil)
+        takeManualPhoto()
     }
 
-    /// 确认后真正拍照：暂停扫码识别（相机保持运行），预览关闭后由 resetScan 恢复
-    private func takeManualPhoto(watermarkContent: String?) {
+    /// 直接拍照：暂停扫码识别（相机保持运行），预览关闭后由 resetScan 恢复
+    private func takeManualPhoto() {
         guard let controller = scannerController else { return }
         controller.pauseScanning()
-        controller.capturePhoto(playSound: settings.playShutterSound, watermarkContent: watermarkContent)
+        controller.capturePhoto(playSound: settings.playShutterSound, watermarkContent: nil)
     }
 
     private func processImage(_ image: UIImage) {
