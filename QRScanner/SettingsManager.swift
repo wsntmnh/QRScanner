@@ -28,6 +28,7 @@ class SettingsManager: ObservableObject {
     private let recognizeAnyCodeKey = "recognize_any_code"
     private let scanGlassTransparencyKey = "scan_glass_transparency"
     private let flashModeKey = "flash_mode"
+    private let manualPhotoVINKey = "manual_photo_vin_enabled"
     
     // MARK: 水印文字颜色选项
     enum WatermarkColor: String, CaseIterable, Identifiable {
@@ -210,6 +211,13 @@ class SettingsManager: ObservableObject {
             UserDefaults.standard.set(playShutterSound, forKey: playShutterSoundKey)
         }
     }
+
+    /// 手动拍照：开 = 从剪贴板取车架号，确认后水印里带上；关 = 直接拍照，不读剪贴板
+    @Published var manualPhotoVIN: Bool {
+        didSet {
+            UserDefaults.standard.set(manualPhotoVIN, forKey: manualPhotoVINKey)
+        }
+    }
     
     @Published var photoQuality: PhotoQuality {
         didSet {
@@ -268,7 +276,8 @@ class SettingsManager: ObservableObject {
     var backupSettingKeys: [String] {
         [autoSavePhotoKey, playShutterSoundKey, photoQualityKey, watermarkFontSizeKey,
          showLocationInWatermarkKey, customLocationTextKey, watermarkColorKey, watermarkFontScaleKey,
-         watermarkCustomColorKey, recognizeAnyCodeKey, scanGlassTransparencyKey, flashModeKey]
+         watermarkCustomColorKey, recognizeAnyCodeKey, scanGlassTransparencyKey, flashModeKey,
+         manualPhotoVINKey]
     }
 
     /// 导出成「类型前缀 + 值」的字符串字典，方便塞进 JSON 快照
@@ -326,6 +335,7 @@ class SettingsManager: ObservableObject {
         let defaults = UserDefaults.standard
         autoSavePhoto = defaults.bool(forKey: autoSavePhotoKey)
         playShutterSound = defaults.object(forKey: playShutterSoundKey) as? Bool ?? true
+        manualPhotoVIN = defaults.object(forKey: manualPhotoVINKey) as? Bool ?? true
         recognizeAnyCode = defaults.object(forKey: recognizeAnyCodeKey) as? Bool ?? true
         scanGlassTransparency = min(max(defaults.object(forKey: scanGlassTransparencyKey) as? Double ?? 0.4, 0), 1)
         showLocationInWatermark = defaults.object(forKey: showLocationInWatermarkKey) as? Bool ?? false
@@ -386,6 +396,7 @@ class SettingsManager: ObservableObject {
     private init() {
         self.autoSavePhoto = UserDefaults.standard.bool(forKey: autoSavePhotoKey)
         self.playShutterSound = UserDefaults.standard.object(forKey: playShutterSoundKey) as? Bool ?? true
+        self.manualPhotoVIN = UserDefaults.standard.object(forKey: manualPhotoVINKey) as? Bool ?? true
         self.recognizeAnyCode = UserDefaults.standard.object(forKey: recognizeAnyCodeKey) as? Bool ?? true
         self.scanGlassTransparency = UserDefaults.standard.object(forKey: scanGlassTransparencyKey) as? Double ?? 0.4
         
