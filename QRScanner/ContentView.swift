@@ -39,6 +39,7 @@ struct ContentView: View {
     @State private var showFullPhoto = false
     @State private var fullPhotoImage: UIImage?
     @State private var showPreview = false
+    @State private var isSavingPhoto = false
     // 手动拍照：剪贴板车架号确认（确认后水印里带车架号）
     @State private var showManualVINConfirm = false
     @State private var manualVINToConfirm = ""
