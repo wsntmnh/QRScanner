@@ -39,7 +39,9 @@ struct ContentView: View {
     @State private var showFullPhoto = false
     @State private var fullPhotoImage: UIImage?
     @State private var showPreview = false
-    @State private var isSavingPhoto = false
+    // 手动拍照：剪贴板车架号确认（确认后水印里带车架号）
+    @State private var showManualVINConfirm = false
+    @State private var manualVINToConfirm = ""
 
     // 镜头切换：后置档位列表、当前档位
     @State private var lensTitles: [String] = []
@@ -529,6 +531,14 @@ struct ContentView: View {
             Button("确定") {}
         } message: {
             Text(errorMessage)
+        }
+        .alert("确认车架号", isPresented: $showManualVINConfirm) {
+            Button("确认拍照") {
+                takeManualPhoto(watermarkContent: manualVINToConfirm)
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("剪贴板里的车架号：\n\(manualVINToConfirm)\n\n确认后拍照，水印里会带上这个车架号。")
         }
         .simultaneousGesture(
             MagnificationGesture()
@@ -1055,16 +1065,30 @@ struct ContentView: View {
     }
 
     // MARK: - 手动拍照（无需扫码，直接拍摄水印照片）
+    // 剪贴板里有车架号时先弹确认，确认后水印里带上该车架号（与扫码自动拍照的水印样式一致）；
+    // 剪贴板里没有车架号时直接拍（无车架号水印），与之前一致
     private func capturePhotoManually() {
-        guard let controller = scannerController else { return }
-
         // 触感反馈
         let impact = UIImpactFeedbackGenerator(style: .medium)
         impact.impactOccurred()
 
-        // 拍照期间暂停扫码识别（相机保持运行），预览关闭后由 resetScan 恢复
+        if let vin = ScanRecord.vinInText(UIPasteboard.general.string ?? "") {
+            if let reason = ScanRecord.incompleteReason(vin) {
+                showError(message: reason.replacingOccurrences(of: "请重新扫描", with: "请检查剪贴板内容"))
+                return
+            }
+            manualVINToConfirm = vin
+            showManualVINConfirm = true
+            return
+        }
+        takeManualPhoto(watermarkContent: nil)
+    }
+
+    /// 确认后真正拍照：暂停扫码识别（相机保持运行），预览关闭后由 resetScan 恢复
+    private func takeManualPhoto(watermarkContent: String?) {
+        guard let controller = scannerController else { return }
         controller.pauseScanning()
-        controller.capturePhoto(playSound: settings.playShutterSound, watermarkContent: nil)
+        controller.capturePhoto(playSound: settings.playShutterSound, watermarkContent: watermarkContent)
     }
 
     private func processImage(_ image: UIImage) {
