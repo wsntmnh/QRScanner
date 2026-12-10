@@ -1073,7 +1073,7 @@ struct ContentView: View {
         let impact = UIImpactFeedbackGenerator(style: .medium)
         impact.impactOccurred()
 
-        if let vin = ScanRecord.vinInText(UIPasteboard.general.string ?? "") {
+        if settings.manualPhotoVIN, let vin = ScanRecord.vinInText(UIPasteboard.general.string ?? "") {
             if let reason = ScanRecord.incompleteReason(vin) {
                 showError(message: reason.replacingOccurrences(of: "请重新扫描", with: "请检查剪贴板内容"))
                 return
@@ -1456,6 +1456,9 @@ struct SettingsView: View {
         Section {
             Toggle(isOn: $settings.autoSavePhoto) {
                 row("扫描后拍照预览", "识别成功即拍照，手动保存")
+            }
+            Toggle(isOn: $settings.manualPhotoVIN) {
+                row("拍照添加车架号", "从剪贴板取车架号，确认后加进水印")
             }
             Toggle(isOn: $settings.playShutterSound) {
                 row("快门声音", "拍照时播放快门音效")
