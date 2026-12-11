@@ -231,6 +231,84 @@ struct RecordRow: View {
 }
 
 
+// MARK: - 今日数据
+
+/// 点扫码页左上角「今日已扫」弹出的今日数据：总数 + 各方向小计 + 今日记录列表（时间倒序）。
+/// 记录行复用 RecordRow，左滑可复制、删除。
+struct TodaySummaryView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var copiedId: UUID?
+
+    private var todayRecords: [ScanRecord] {
+        HistoryManager.shared.records
+            .filter { Calendar.current.isDateInToday($0.timestamp) }
+            .sorted { $0.timestamp > $1.timestamp }
+    }
+
+    private var todayTitle: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M月d日 EEEE"
+        return formatter.string(from: Date())
+    }
+
+    private func count(for direction: ScanRecord.VINDirection?) -> Int {
+        todayRecords.filter { $0.direction == direction }.count
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack {
+                        Text("今日总计")
+                        Spacer()
+                        Text("\(todayRecords.count) 条")
+                            .foregroundColor(.secondary)
+                    }
+                    ForEach(ScanRecord.VINDirection.allCases) { direction in
+                        HStack {
+                            Label(direction.rawValue, systemImage: direction.icon)
+                            Spacer()
+                            Text("\(count(for: direction)) 条")
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    HStack {
+                        Text("未选方向")
+                        Spacer()
+                        Text("\(count(for: nil)) 条")
+                            .foregroundColor(.secondary)
+                    }
+                } header: {
+                    Text("今日已扫 · \(todayTitle)")
+                }
+
+                Section {
+                    if todayRecords.isEmpty {
+                        Text("今天还没有扫描记录")
+                            .foregroundColor(.secondary)
+                    } else {
+                        ForEach(todayRecords) { record in
+                            RecordRow(record: record, copiedId: $copiedId)
+                        }
+                    }
+                } header: {
+                    Text("今日记录")
+                }
+            }
+            .navigationTitle("今日已扫")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+
 // MARK: - 数据整理与导出
 
 /// 导出时间范围
