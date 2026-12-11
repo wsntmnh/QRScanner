@@ -233,16 +233,46 @@ struct RecordRow: View {
 
 // MARK: - 今日数据
 
-/// 点扫码页左上角「今日已扫」弹出的今日数据：总数 + 各方向小计 + 今日记录列表（时间倒序）。
+/// 点扫码页左上角「今日已扫」弹出的今日数据：选品牌 → 总数 + 各方向小计 + 今日记录列表（时间倒序）。
 /// 记录行复用 RecordRow，左滑可复制、删除。
 struct TodaySummaryView: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var historyManager = HistoryManager.shared
     @State private var copiedId: UUID?
+    @State private var userBrands: [String: String] = [:]
+    @State private var selectedBrand = "全部"
 
     private var todayRecords: [ScanRecord] {
-        HistoryManager.shared.records
+        historyManager.records
             .filter { Calendar.current.isDateInToday($0.timestamp) }
             .sorted { $0.timestamp > $1.timestamp }
+    }
+
+    /// 一条记录的品牌名；不是车架号或认不出归到「未归类」
+    private func brand(of record: ScanRecord) -> String {
+        BrandLookup.brandName(of: record.content, userBrands: userBrands) ?? "未归类"
+    }
+
+    /// 今日各品牌条数（按条数降序），含「未归类」
+    private var brandCounts: [(brand: String, count: Int)] {
+        var counts: [String: Int] = [:]
+        for record in todayRecords {
+            counts[brand(of: record), default: 0] += 1
+        }
+        return counts
+            .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+            .map { (brand: $0.key, count: $0.value) }
+    }
+
+    /// 品牌选项：全部 + 今日出现的品牌（带条数）
+    private var brandOptions: [(brand: String, count: Int)] {
+        [("全部", todayRecords.count)] + brandCounts
+    }
+
+    /// 选品牌后的今日记录
+    private var filteredRecords: [ScanRecord] {
+        guard selectedBrand != "全部" else { return todayRecords }
+        return todayRecords.filter { brand(of: $0) == selectedBrand }
     }
 
     private var todayTitle: String {
@@ -253,17 +283,26 @@ struct TodaySummaryView: View {
     }
 
     private func count(for direction: ScanRecord.VINDirection?) -> Int {
-        todayRecords.filter { $0.direction == direction }.count
+        filteredRecords.filter { $0.direction == direction }.count
     }
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
+                    Picker("选择品牌", selection: $selectedBrand) {
+                        ForEach(brandOptions, id: \.brand) { item in
+                            Text("\(item.brand)（\(item.count) 条）").tag(item.brand)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+
+                Section {
                     HStack {
                         Text("今日总计")
                         Spacer()
-                        Text("\(todayRecords.count) 条")
+                        Text("\(filteredRecords.count) 条")
                             .foregroundColor(.secondary)
                     }
                     ForEach(ScanRecord.VINDirection.allCases) { direction in
@@ -285,16 +324,16 @@ struct TodaySummaryView: View {
                 }
 
                 Section {
-                    if todayRecords.isEmpty {
-                        Text("今天还没有扫描记录")
+                    if filteredRecords.isEmpty {
+                        Text(selectedBrand == "全部" ? "今天还没有扫描记录" : "该品牌今天还没有扫描记录")
                             .foregroundColor(.secondary)
                     } else {
-                        ForEach(todayRecords) { record in
+                        ForEach(filteredRecords) { record in
                             RecordRow(record: record, copiedId: $copiedId)
                         }
                     }
                 } header: {
-                    Text("今日记录")
+                    Text(selectedBrand == "全部" ? "今日记录" : "今日记录 · \(selectedBrand)")
                 }
             }
             .navigationTitle("今日已扫")
@@ -304,7 +343,65 @@ struct TodaySummaryView: View {
                     Button("完成") { dismiss() }
                 }
             }
+            .onAppear {
+                userBrands = BrandLookup.loadUserBrands()
+            }
+            .onChange(of: todayRecords) { _, newValue in
+                // 删记录后所选品牌可能没记录了，回到「全部」
+                if selectedBrand != "全部", !newValue.contains(where: { brand(of: $0) == selectedBrand }) {
+                    selectedBrand = "全部"
+                }
+            }
         }
+    }
+}
+
+
+// MARK: - 品牌识别（今日数据和数据整理共用）
+
+/// 品牌按车架号前 5 位识别，认不出退回 3 位 WMI；手动添加的优先于内置表。
+enum BrandLookup {
+    /// 内置品牌表：5 位优先（具体车型系列），认不出再退回 3 位 WMI
+    static let builtinBrands: [String: String] = [
+        "LSJEM": "尚界",
+        "LSJEK": "荣威",
+        "LSV": "上汽大众",
+        "LFV": "一汽-大众",
+        "LSG": "上汽通用",
+        "LSJ": "上汽乘用车",
+        "LGB": "东风日产",
+        "LGW": "长城汽车",
+        "LVG": "广汽丰田",
+        "LHG": "广汽本田",
+        "LFM": "一汽丰田",
+        "LZW": "上汽通用五菱",
+        "LVS": "长安福特",
+        "LDC": "神龙汽车"
+    ]
+
+    /// 车架号前缀：17 位 VIN 的前 5 位；不是车架号返回 nil
+    static func vinPrefix(of content: String) -> String? {
+        ScanRecord.vinString(from: content).map { String($0.prefix(5)) }
+    }
+
+    /// 手动添加的优先，其后是内置表；5 位认不出时退回 3 位 WMI
+    static func brandName(for prefix: String, userBrands: [String: String]) -> String? {
+        if let name = userBrands[prefix] { return name }
+        if let name = builtinBrands[prefix] { return name }
+        let wmi = String(prefix.prefix(3))
+        return userBrands[wmi] ?? builtinBrands[wmi]
+    }
+
+    /// 一条记录的品牌名；不是车架号或认不出返回 nil
+    static func brandName(of content: String, userBrands: [String: String]) -> String? {
+        vinPrefix(of: content).flatMap { brandName(for: $0, userBrands: userBrands) }
+    }
+
+    /// 用户手动添加的品牌表：先读 SQLite，空时读旧版 UserDefaults
+    static func loadUserBrands() -> [String: String] {
+        let stored = RecordStore.shared.brandMap()
+        if !stored.isEmpty { return stored }
+        return UserDefaults.standard.dictionary(forKey: "vin_brand_map") as? [String: String] ?? [:]
     }
 }
 
@@ -452,38 +549,13 @@ struct DataExportView: View {
         }
     }
 
-    private func vinString(of content: String) -> String? {
-        ScanRecord.vinString(from: content)
-    }
-
     private func vinPrefix(of content: String) -> String? {
-        vinString(of: content).map { String($0.prefix(5)) }
+        BrandLookup.vinPrefix(of: content)
     }
 
-    /// 内置品牌表：5 位优先（具体车型系列），认不出再退回 3 位 WMI
-    private static let builtinBrands: [String: String] = [
-        "LSJEM": "尚界",
-        "LSJEK": "荣威",
-        "LSV": "上汽大众",
-        "LFV": "一汽-大众",
-        "LSG": "上汽通用",
-        "LSJ": "上汽乘用车",
-        "LGB": "东风日产",
-        "LGW": "长城汽车",
-        "LVG": "广汽丰田",
-        "LHG": "广汽本田",
-        "LFM": "一汽丰田",
-        "LZW": "上汽通用五菱",
-        "LVS": "长安福特",
-        "LDC": "神龙汽车"
-    ]
-
-    /// 手动添加的优先，其后是内置表；5 位认不出时退回 3 位 WMI
+    /// 手动添加的优先，其后是内置表；5 位认不出时退回 3 位 WMI（实现见 BrandLookup）
     private func brandName(for prefix: String) -> String? {
-        if let name = userBrands[prefix] { return name }
-        if let name = Self.builtinBrands[prefix] { return name }
-        let wmi = String(prefix.prefix(3))
-        return userBrands[wmi] ?? Self.builtinBrands[wmi]
+        BrandLookup.brandName(for: prefix, userBrands: userBrands)
     }
 
     /// 当前筛选结果里各品牌的条数（按条数降序，未知品牌归到「未归类」）
