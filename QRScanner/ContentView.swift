@@ -26,6 +26,7 @@ struct ContentView: View {
     @State private var isTorchOn = false
     @State private var scannerController: QRScannerViewController?
     @State private var showSettings = false
+    @State private var showTodaySummary = false
     @State private var lastScanSource: ScanRecord.ScanSource = .camera
 
     // 变焦：绝对倍率（1x 广角为 1）、转盘是否展开、捏合与拖动起点
@@ -115,18 +116,22 @@ struct ContentView: View {
             // 顶部按钮栏
             VStack {
                 HStack {
-                    // 今日计数：左上角
-                    HStack(spacing: 5) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 12))
-                        Text("今日已扫 \(todayCount)")
-                            .font(.system(size: 13, weight: .semibold))
+                    // 今日计数：左上角，点开看今日数据
+                    Button(action: {
+                        showTodaySummary = true
+                    }) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 12))
+                            Text("今日已扫 \(todayCount)")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 12)
+                        .frame(height: 36)
+                        .background(Color.black.opacity(0.4))
+                        .clipShape(Capsule())
                     }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 12)
-                    .frame(height: 36)
-                    .background(Color.black.opacity(0.4))
-                    .clipShape(Capsule())
                     .padding(.top, 12)
                     .padding(.leading, 16)
                     Spacer()
@@ -530,6 +535,9 @@ struct ContentView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
+        .sheet(isPresented: $showTodaySummary) {
+            TodaySummaryView()
+        }
         .alert("提示", isPresented: $showError) {
             Button("确定") {}
         } message: {
@@ -601,6 +609,13 @@ struct ContentView: View {
             }
         }
         .onChange(of: showFullPhoto) { _, isOn in
+            if isOn {
+                scannerController?.pauseScanning()
+            } else {
+                scannerController?.resetScan()
+            }
+        }
+        .onChange(of: showTodaySummary) { _, isOn in
             if isOn {
                 scannerController?.pauseScanning()
             } else {
