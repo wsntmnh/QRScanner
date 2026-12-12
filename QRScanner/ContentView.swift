@@ -217,6 +217,12 @@ struct ContentView: View {
                     .padding(.bottom, 10)
                 }
 
+                // 快捷焦距：一排 0.5 / 1 / 2 / 5，直接点就切镜头
+                if quickStops.count >= 2 {
+                    lensButtons
+                        .padding(.bottom, 10)
+                }
+
                 // 自动对焦 / 变焦：两个按钮排成一行
                 HStack(spacing: 10) {
                     focusButton
@@ -689,6 +695,41 @@ struct ContentView: View {
         var uniq: [CGFloat] = []
         for z in list.sorted() where !uniq.contains(where: { abs($0 - z) < 0.01 }) { uniq.append(z) }
         return uniq
+    }
+
+    /// 快捷焦距按钮：物理镜头 + 2x，不含最大数码倍率（0.5 / 1 / 2 / 5）
+    private var quickStops: [CGFloat] {
+        dialStops.filter { $0 < maxStop }
+    }
+
+    /// 某个档位的按钮文字：整数显示 "1x"，0.5 显示 "0.5x"
+    private func stopLabel(_ stop: CGFloat) -> String {
+        if abs(stop - stop.rounded()) < 0.01 {
+            return "\(Int(stop.rounded()))x"
+        }
+        return String(format: "%.1fx", stop)
+    }
+
+    /// 快捷焦距：一排 0.5 / 1 / 2 / 5 按钮，点一下就切镜头；当前档位是黄色
+    private var lensButtons: some View {
+        HStack(spacing: 8) {
+            ForEach(quickStops, id: \.self) { stop in
+                Button {
+                    zoom = stop
+                    scannerController?.setZoom(stop, switchLens: true)
+                    if showZoomDial {
+                        withAnimation(.easeInOut(duration: 0.2)) { showZoomDial = false }
+                    }
+                } label: {
+                    Text(stopLabel(stop))
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(abs(zoom - stop) < 0.06 ? .yellow : .white)
+                        .frame(width: 48, height: 32)
+                        .background(Capsule().fill(Color.black.opacity(abs(zoom - stop) < 0.06 ? 0.62 : 0.40)))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8))
+                }
+            }
+        }
     }
 
     /// 焦段标注只给物理镜头：0.5 → 13MM、1 → 24MM、5 → 120MM
