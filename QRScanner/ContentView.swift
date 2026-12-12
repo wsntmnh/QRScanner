@@ -217,12 +217,6 @@ struct ContentView: View {
                     .padding(.bottom, 10)
                 }
 
-                // 快捷焦距：一排 0.5 / 1 / 2 / 5，直接点就切镜头
-                if quickStops.count >= 2 {
-                    lensButtons
-                        .padding(.bottom, 10)
-                }
-
                 // 自动对焦 / 变焦：两个按钮排成一行
                 HStack(spacing: 10) {
                     focusButton
@@ -231,7 +225,13 @@ struct ContentView: View {
                         zoomPill
                     }
                 }
-                .padding(.bottom, 14)
+                .padding(.bottom, 10)
+
+                // 快捷焦距：一排 0.5 / 1 / 2 / 5，直接点就切镜头
+                if quickStops.count >= 2 {
+                    lensButtons
+                        .padding(.bottom, 14)
+                }
 
                 // 「历史」已移到设置页，底部只保留相册 / 拍照 / 手电筒三个高频操作
                 HStack(spacing: 44) {
