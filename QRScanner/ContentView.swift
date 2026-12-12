@@ -45,6 +45,16 @@ struct ContentView: View {
     @State private var showManualVINConfirm = false
     @State private var manualVINToConfirm = ""
 
+    /// 确认弹窗正文：车架号那段显示红色，方便核对
+    private var confirmVINMessage: AttributedString {
+        var message = AttributedString("剪贴板里的车架号：\n")
+        var vin = AttributedString(manualVINToConfirm)
+        vin.foregroundColor = .red
+        message += vin
+        message += AttributedString("\n\n确认后水印里加上这个车架号再保存。")
+        return message
+    }
+
     // 镜头切换：后置档位列表、当前档位
     @State private var lensTitles: [String] = []
     @State private var selectedLensIndex = 0
@@ -559,7 +569,7 @@ struct ContentView: View {
                 }
             }
         } message: {
-            Text("剪贴板里的车架号：\n\(manualVINToConfirm)\n\n确认后水印里加上这个车架号再保存。")
+            Text(confirmVINMessage)
         }
         .simultaneousGesture(
             MagnificationGesture()
