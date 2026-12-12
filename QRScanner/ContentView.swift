@@ -45,16 +45,6 @@ struct ContentView: View {
     @State private var showManualVINConfirm = false
     @State private var manualVINToConfirm = ""
 
-    /// 确认弹窗正文：车架号那段显示红色，方便核对
-    private var confirmVINMessage: AttributedString {
-        var message = AttributedString("剪贴板里的车架号：\n")
-        var vin = AttributedString(manualVINToConfirm)
-        vin.foregroundColor = .red
-        message += vin
-        message += AttributedString("\n\n确认后水印里加上这个车架号再保存。")
-        return message
-    }
-
     // 镜头切换：后置档位列表、当前档位
     @State private var lensTitles: [String] = []
     @State private var selectedLensIndex = 0
@@ -532,6 +522,54 @@ struct ContentView: View {
                 .transition(.opacity)
             }
 
+            // 确认车架号弹窗（自绘卡片：系统 alert 不渲染彩色文字，车架号要红色只能自己画）
+            if showManualVINConfirm {
+                ZStack {
+                    Color.black.opacity(0.45)
+                        .ignoresSafeArea()
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("确认车架号")
+                            .font(.system(size: 20, weight: .bold))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("剪贴板里的车架号：")
+                            Text(manualVINToConfirm)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundColor(.red)
+                        }
+                        Text("确认后水印里加上这个车架号再保存。")
+                            .foregroundColor(.secondary)
+                        HStack(spacing: 12) {
+                            Button("不添加") {
+                                showManualVINConfirm = false
+                                if let image = previewImage {
+                                    savePreviewPhoto(image: image)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Capsule().fill(Color.gray.opacity(0.18)))
+                            .foregroundColor(.primary)
+                            Button("确认添加") {
+                                showManualVINConfirm = false
+                                addVINAndSavePreviewPhoto()
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Capsule().fill(Color.gray.opacity(0.18)))
+                            .foregroundColor(.primary)
+                        }
+                        .font(.system(size: 17, weight: .semibold))
+                    }
+                    .padding(20)
+                    .frame(maxWidth: 340)
+                    .background(RoundedRectangle(cornerRadius: 28).fill(Color(.systemBackground).opacity(0.95)))
+                    .shadow(radius: 20)
+                    .padding(.horizontal, 28)
+                }
+                .transition(.opacity)
+                .zIndex(900)
+            }
+
             // 照片全屏查看：置于最顶层，任何遮罩之上
             if showFullPhoto, let image = fullPhotoImage {
                 FullPhotoView(image: image) {
@@ -558,18 +596,6 @@ struct ContentView: View {
             Button("确定") {}
         } message: {
             Text(errorMessage)
-        }
-        .alert("确认车架号", isPresented: $showManualVINConfirm) {
-            Button("确认添加") {
-                addVINAndSavePreviewPhoto()
-            }
-            Button("不添加", role: .cancel) {
-                if let image = previewImage {
-                    savePreviewPhoto(image: image)
-                }
-            }
-        } message: {
-            Text(confirmVINMessage)
         }
         .simultaneousGesture(
             MagnificationGesture()
