@@ -1387,12 +1387,7 @@ struct PhotoPreviewView: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
-                    .padding(.top, 12)
-                // 照片实际像素尺寸，确认分辨率有没有生效
-                Text("\(Int(image.size.width * image.scale))×\(Int(image.size.height * image.scale))")
-                    .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.5))
-                    .padding(.bottom, 12)
+                    .padding(.vertical, 12)
 
                 Spacer()
 
