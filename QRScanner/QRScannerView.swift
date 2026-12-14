@@ -10,6 +10,7 @@ import AVFoundation
 import AudioToolbox
 import Vision
 import CoreImage
+import ImageIO
 
 class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate, AVCapturePhotoCaptureDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
     static let torchStateDidChangeNotification = Notification.Name("QRScannerViewController.torchStateDidChange")
@@ -17,6 +18,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 识别范围：true = 任何二维码/条形码都识别；false = 只识别 L 开头的 17 位车架号
     var recognizeAnyCode = true
     var onPhotoCaptured: ((UIImage) -> Void)?
+    /// 快速预览图：拍照数据一到先给一张小图显示，全图处理完再走 onPhotoCaptured 替换
+    var onPhotoQuickPreview: ((UIImage) -> Void)?
     var onPhotoCaptureFailed: ((String) -> Void)?
     private var captureSession: AVCaptureSession?
     private var previewLayer: AVCaptureVideoPreviewLayer?
@@ -1126,6 +1129,22 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
                 self?.onPhotoCaptureFailed?("照片数据处理失败，请重试")
             }
             return
+        }
+
+        // 先给一张快速预览图显示：全像素大图缩放锐化加水印要一两秒，
+        // 不能让用户对着取景画面干等。ImageIO 按 1600px 解码很快。
+        if let source = CGImageSourceCreateWithData(imageData as CFData, nil) {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1600
+            ]
+            if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                let quick = UIImage(cgImage: cgImage)
+                DispatchQueue.main.async { [weak self] in
+                    self?.onPhotoQuickPreview?(quick)
+                }
+            }
         }
 
         // 按“照片清晰度”档位缩放 + 锐化：低/中/高档用 ImageIO 直接按目标尺寸解码，
