@@ -10,7 +10,6 @@ import CoreGraphics
 import Combine
 import AVFoundation
 import UIKit
-import ImageIO
 import CoreImage
 
 class SettingsManager: ObservableObject {
@@ -432,36 +431,11 @@ class SettingsManager: ObservableObject {
     func processPhoto(_ image: UIImage) -> UIImage {
         let quality = photoQuality
         var resultImg = scaleImage(image, maxSide: quality.maxOutputPixelSide)
-
+        
         if quality.enableSharpen {
-            resultImg = sharpenImage(resultImg, radius:0.8, sharpness:0.45)
+            resultImg = sharpenImage(resultImg, radius:0.8, sharpness:0.35)
         }
         return resultImg
-    }
-
-    /// 从拍照原始数据处理：低/中/高档用 ImageIO 直接按目标尺寸解码，
-    /// 不先把全图解出来再缩放，识别后出图更快；最高档保持原始像素走原流程
-    func processPhoto(data: Data) -> UIImage? {
-        let quality = photoQuality
-        let maxSide = quality.maxOutputPixelSide
-        if maxSide > 0,
-           let source = CGImageSourceCreateWithData(data as CFData, nil) {
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: Int(maxSide),
-                kCGImageSourceShouldCacheImmediately: true
-            ]
-            if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
-                var resultImg = UIImage(cgImage: cgImage)
-                if quality.enableSharpen {
-                    resultImg = sharpenImage(resultImg, radius: 0.8, sharpness: 0.45)
-                }
-                return resultImg
-            }
-        }
-        guard let image = UIImage(data: data) else { return nil }
-        return processPhoto(image)
     }
     
     // MARK: 图片缩放工具：按最长边限制像素，保持宽高比
