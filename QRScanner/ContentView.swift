@@ -548,7 +548,7 @@ struct ContentView: View {
                             .foregroundColor(.secondary)
                         HStack(spacing: 12) {
                             Button("不添加") {
-                                showManualVINConfirm = false
+                                withAnimation(.easeOut(duration: 0.2)) { showManualVINConfirm = false }
                                 if let image = previewImage {
                                     savePreviewPhoto(image: image)
                                 }
@@ -558,7 +558,7 @@ struct ContentView: View {
                             .background(Capsule().fill(Color.gray.opacity(0.18)))
                             .foregroundColor(.primary)
                             Button("确认添加") {
-                                showManualVINConfirm = false
+                                withAnimation(.easeOut(duration: 0.2)) { showManualVINConfirm = false }
                                 addVINAndSavePreviewPhoto()
                             }
                             .frame(maxWidth: .infinity)
@@ -573,6 +573,7 @@ struct ContentView: View {
                     .background(RoundedRectangle(cornerRadius: 28).fill(Color(.systemBackground).opacity(0.95)))
                     .shadow(radius: 20)
                     .padding(.horizontal, 28)
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
                 }
                 .transition(.opacity)
                 .zIndex(900)
@@ -1196,7 +1197,9 @@ struct ContentView: View {
             return
         }
         manualVINToConfirm = vin
-        showManualVINConfirm = true
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            showManualVINConfirm = true
+        }
     }
 
     /// 确认添加车架号：用拍照原图重绘水印（带车架号），与扫码自动拍照的水印样式一致
