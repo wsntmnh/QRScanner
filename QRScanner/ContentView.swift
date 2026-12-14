@@ -1579,9 +1579,6 @@ struct SettingsView: View {
             Toggle(isOn: $settings.manualPhotoVIN) {
                 row("拍照添加车架号", "从剪贴板取车架号，确认后加进水印")
             }
-            Toggle(isOn: $settings.playShutterSound) {
-                row("快门声音", "拍照时播放快门音效")
-            }
         } header: {
             Text("拍照设置")
         }
