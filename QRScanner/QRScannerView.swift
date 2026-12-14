@@ -32,6 +32,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     private let scanCooldown: TimeInterval = 1.5
     private var device: AVCaptureDevice?
     private var pendingWatermarkContent: String?
+    /// 扫码自动拍照时水印等选完入库/出库再重绘，拍完先不画，省一次全图重绘
+    private var pendingDeferWatermark = false
     /// 最近一张照片的原始图（未加水印，JPEG 压缩保存）：选完入库/出库后用它重绘水印。
     /// 存 Data 而不是 UIImage，是为了避免同时常驻两张全分辨率位图（大图容易触发内存告警被系统杀掉）
     private(set) var lastProcessedJPEG: Data?
@@ -933,7 +935,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     // MARK: - 拍照（扫描后自动调用，生成预览图）
-    func capturePhoto(playSound: Bool = true, watermarkContent: String? = nil) {
+    func capturePhoto(playSound: Bool = true, watermarkContent: String? = nil, deferWatermark: Bool = false) {
         guard let photoOutput = photoOutput else {
             DispatchQueue.main.async { [weak self] in
                 self?.onPhotoCaptureFailed?("相机尚未就绪，请稍后重试")
@@ -946,6 +948,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         }
 
         self.pendingWatermarkContent = watermarkContent
+        self.pendingDeferWatermark = deferWatermark
 
         // 识别到车架号那一刻镜头往往还在追焦（连续自动对焦 + 手刚举稳），
         // 立刻拍就是糊的。先对扫码框中心单次对焦（钢印字小、反差低，连续自动
@@ -1063,23 +1066,31 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             return
         }
 
-        guard let imageData = photo.fileDataRepresentation(),
-              let image = UIImage(data: imageData) else {
+        guard let imageData = photo.fileDataRepresentation() else {
             DispatchQueue.main.async { [weak self] in
                 self?.onPhotoCaptureFailed?("照片数据处理失败，请重试")
             }
             return
         }
 
-        // 按“照片清晰度”档位缩放 + 锐化：保持原始宽高比，不再把画面硬拉伸成固定尺寸
-        let processedImage = SettingsManager.shared.processPhoto(image)
+        // 按“照片清晰度”档位缩放 + 锐化：低/中/高档用 ImageIO 直接按目标尺寸解码，
+        // 不先解全图再缩放，省一遍大图处理；最高档保持原始像素
+        guard let processedImage = SettingsManager.shared.processPhoto(data: imageData) else {
+            DispatchQueue.main.async { [weak self] in
+                self?.onPhotoCaptureFailed?("照片数据处理失败，请重试")
+            }
+            return
+        }
         lastProcessedJPEG = processedImage.jpegData(compressionQuality: 0.94)
 
-        let watermarkedImage = watermarked(processedImage, content: pendingWatermarkContent, direction: nil)
+        // 扫码自动拍照的水印等选完入库/出库后重绘，这里先不画，省一次全图重绘
+        let resultImage = pendingDeferWatermark
+            ? processedImage
+            : watermarked(processedImage, content: pendingWatermarkContent, direction: nil)
 
-        // 将带水印的照片传回 SwiftUI 进行预览
+        // 将照片传回 SwiftUI 进行预览
         DispatchQueue.main.async { [weak self] in
-            self?.onPhotoCaptured?(watermarkedImage)
+            self?.onPhotoCaptured?(resultImage)
         }
     }
 
