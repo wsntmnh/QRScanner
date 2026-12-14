@@ -47,6 +47,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 条形码（尤其细窄、弯曲、反光的一维码）用系统元数据输出经常读不出，
     /// 这里额外挂一路视频帧，用 Vision 在帧上找码，作为第二道识别通道
     private var videoDataOutput: AVCaptureVideoDataOutput?
+    /// 最近一帧取景画面：点拍照立刻拿它当预览占位，不等对焦和出图
+    private var lastPixelBuffer: CVPixelBuffer?
     private let frameQueue = DispatchQueue(label: "com.shidongliang.qrscanner.frames", qos: .userInitiated)
     private var lastVisionDate = Date.distantPast
     /// 0.5 秒一次足够：元数据通道是实时识别的，这里只是兜底；0.35 秒会让 CPU 长期高负载
@@ -690,6 +692,13 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard output === videoDataOutput else { return }
 
+        // 先存最近一帧（拍照时立刻当预览占位），再走识别的节流判断
+        if let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            scanLock.lock()
+            lastPixelBuffer = pixelBuffer
+            scanLock.unlock()
+        }
+
         // 启动页期间 / 正在处理一次识别 / 还在冷却期，就跳过这一帧
         scanLock.lock()
         let holding = launchHolding
@@ -962,6 +971,18 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             playShutterSound()
         }
 
+        // 立刻拿最近一帧取景画面当预览占位：对焦 + 全像素出图要一两秒，
+        // 预览先出来，照片好了再替换，用户不用干等
+        scanLock.lock()
+        let frameBuffer = lastPixelBuffer
+        scanLock.unlock()
+        if let frameBuffer {
+            let ciImage = CIImage(cvPixelBuffer: frameBuffer)
+            if let cgImage = Self.vinCIContext.createCGImage(ciImage, from: ciImage.extent) {
+                onPhotoQuickPreview?(UIImage(cgImage: cgImage))
+            }
+        }
+
         self.pendingWatermarkContent = watermarkContent
         self.pendingDeferWatermark = deferWatermark
 
@@ -1137,7 +1158,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 1600
+                kCGImageSourceThumbnailMaxPixelSize: 1200
             ]
             if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
                 let quick = UIImage(cgImage: cgImage)
