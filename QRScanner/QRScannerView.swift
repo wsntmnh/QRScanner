@@ -268,6 +268,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
                 let supported = metadata.availableMetadataObjectTypes
                 metadata.metadataObjectTypes = self.allSymbologies.filter { supported.contains($0) }
             }
+            self?.updateMaxPhotoDimensions()
             self?.scanLock.lock()
             let shouldStart = !(self?.hasScanned ?? true)
             self?.scanLock.unlock()
@@ -382,6 +383,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
             if applied {
                 self.device = newDevice
+                self.updateMaxPhotoDimensions()
                 self.scanLock.lock()
                 self.hasScanned = false
                 self.scanLock.unlock()
@@ -612,6 +614,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             self.photoOutput = photoOutput
 
             self.device = defaultLens.device
+            self.updateMaxPhotoDimensions()
             self.currentRearIndex = rear.firstIndex(where: { $0.device == defaultLens.device }) ?? 0
             self.captureSession = session
 
@@ -1018,6 +1021,17 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         takePhotoNow(photoOutput: photoOutput)
     }
 
+    /// 把照片输出的最大尺寸开到当前镜头支持的最高档。
+    /// 之前从没开过高分辨率，照片被会话预设分辨率封顶（中档只有 1920×1080），
+    /// 缩放锐化再怎么补也补不回没拍到的细节。只能在 sessionQueue 上调用。
+    private func updateMaxPhotoDimensions() {
+        guard let photoOutput, let device else { return }
+        if let max = device.activeFormat.supportedMaxPhotoDimensions
+            .max(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) {
+            photoOutput.maxPhotoDimensions = max
+        }
+    }
+
     private func takePhotoNow(photoOutput: AVCapturePhotoOutput) {
         // 闪光灯模式在主线程先读好，后面的设备配置和拍照调用全放 sessionQueue：
         // lockForConfiguration 和 capturePhoto 在主线程都会卡住扫描线动画
@@ -1029,6 +1043,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         }
         let manualFocus = isManualFocus
         let device = self.device
+        let quality = SettingsManager.shared.photoQuality
         sessionQueue.async { [weak self] in
             guard let self else { return }
             // 对上焦后把焦点锁住，曝光期间焦点不再漂移（隔着玻璃时连续自动对焦
@@ -1044,11 +1059,16 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
                 }
             }
             let settings = AVCapturePhotoSettings()
-            // 全分辨率：会话预设是 720p/1080p 时（照片清晰度设了低/中档），不开启
-            // 高分辨率的话照片只按会话分辨率拍，本身就是糊的；开启后按传感器全像素拍，
-            // 再由 processPhoto 按档位缩放，缩下来反而更锐。
-            if photoOutput.isHighResolutionCaptureEnabled {
-                settings.isHighResolutionPhotoEnabled = true
+            // 按传感器全像素拍，再由 processPhoto 按档位缩放，缩下来反而更锐。
+            // 低/中/高档封顶 4032 宽（约 1200 万像素）就够缩放用，避免 4800 万像素
+            // 大图拖慢处理；最高档才用镜头支持的最大尺寸。
+            if quality == .photo {
+                settings.maxPhotoDimensions = photoOutput.maxPhotoDimensions
+            } else if let device,
+                      let capped = device.activeFormat.supportedMaxPhotoDimensions
+                        .filter({ $0.width <= 4032 })
+                        .max(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) {
+                settings.maxPhotoDimensions = capped
             }
             // 闪光灯按设置里的模式来（自动/开/关）；无闪光灯的机型/前置镜头直接赋 .auto 会抛异常，
             // 必须先判断能力，不支持的档位就不设（保持系统默认）
@@ -1096,7 +1116,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             }
             return
         }
-        lastProcessedJPEG = processedImage.jpegData(compressionQuality: 0.94)
+        lastProcessedJPEG = processedImage.jpegData(compressionQuality: 0.97)
 
         // 扫码自动拍照的水印等选完入库/出库后重绘，这里先不画，省一次全图重绘
         let resultImage = pendingDeferWatermark
