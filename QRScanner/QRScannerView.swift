@@ -452,6 +452,10 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
                 if manualFocus, device.isLockingFocusWithCustomLensPositionSupported {
                     device.setFocusModeLocked(lensPosition: lensPosition, completionHandler: nil)
                 } else if device.isFocusModeSupported(.continuousAutoFocus) {
+                    // 关平滑对焦：那是给视频看的，镜头移动慢；拍照要快
+                    if device.isSmoothAutoFocusSupported {
+                        device.isSmoothAutoFocusEnabled = false
+                    }
                     device.focusMode = .continuousAutoFocus
                 }
                 // 连续自动曝光：条码黑条与白底反差是解码前提，曝光漂移会直接把条码“糊”掉
@@ -969,9 +973,13 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         // 最多等 1.5 秒，给镜头留够时间对上标签
         let deadline = Date().addingTimeInterval(1.5)
         if !isManualFocus {
-            focusOnScanCenter()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-                self?.waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: deadline)
+            // 对焦配置真正生效后再开始等（配置在 sessionQueue 异步执行，
+            // 提前轮询会看到旧状态误判已对焦）。配置生效后留 0.05 秒
+            // 让 isAdjustingFocus 置位，再 0.03 秒一轮询，停稳立刻拍。
+            focusOnScanCenter { [weak self] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                    self?.waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: deadline)
+                }
             }
         } else {
             waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: deadline)
@@ -980,8 +988,11 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
     /// 拍照前对扫码框中心单次对焦：钢印字小、反差低，连续自动对焦常常对到背景上，
     /// 等 isAdjustingFocus 停稳也未必是对在车架号上。手动对焦模式下不改动（用户已锁焦）。
-    private func focusOnScanCenter() {
-        guard !isManualFocus, let device = device, let previewLayer = previewLayer else { return }
+    private func focusOnScanCenter(completion: @escaping () -> Void) {
+        guard !isManualFocus, let device = device, let previewLayer = previewLayer else {
+            completion()
+            return
+        }
         let center: CGPoint
         if let rect = scanRegionInView, !rect.isEmpty {
             center = CGPoint(x: rect.midX, y: rect.midY)
@@ -999,21 +1010,30 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
                 try device.lockForConfiguration()
                 defer { device.unlockForConfiguration() }
                 if device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus) {
+                    if device.isSmoothAutoFocusSupported {
+                        device.isSmoothAutoFocusEnabled = false
+                    }
                     device.focusPointOfInterest = focusPoint
                     device.focusMode = .autoFocus
+                }
+                // 曝光也对着扫码框中心：标签反差够，字更清楚
+                if device.isExposurePointOfInterestSupported && device.isExposureModeSupported(.continuousAutoExposure) {
+                    device.exposurePointOfInterest = focusPoint
+                    device.exposureMode = .continuousAutoExposure
                 }
             } catch {
                 dlog("拍照前对焦失败: \(error.localizedDescription)")
             }
+            completion()
         }
     }
 
-    /// 等镜头停稳再拍：每 0.1 秒看一次 isAdjustingFocus，停稳或到 1 秒上限就拍。
+    /// 等镜头停稳再拍：每 0.03 秒看一次 isAdjustingFocus，停稳或到上限就拍。
     /// 新的拍照请求会让旧的等待链过期（generation 对不上就直接丢弃），不会连拍两张。
     private func waitForFocusThenCapture(photoOutput: AVCapturePhotoOutput, generation: Int, deadline: Date) {
         guard generation == focusWaitGeneration else { return }
         if let device, device.isAdjustingFocus, Date() < deadline {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
                 self?.waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: deadline)
             }
             return
