@@ -928,7 +928,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     // MARK: - 拍照（扫描后自动调用，生成预览图）
-    func capturePhoto(playSound: Bool = true, watermarkContent: String? = nil) {
+    func capturePhoto(watermarkContent: String? = nil) {
         guard let photoOutput = photoOutput else {
             DispatchQueue.main.async { [weak self] in
                 self?.onPhotoCaptureFailed?("相机尚未就绪，请稍后重试")
