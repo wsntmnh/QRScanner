@@ -16,7 +16,6 @@ class SettingsManager: ObservableObject {
     static let shared = SettingsManager()
     
     private let autoSavePhotoKey = "auto_save_photo_enabled"
-    private let playShutterSoundKey = "play_shutter_sound_enabled"
     private let photoQualityKey = "photo_quality_preset"
     private let watermarkFontSizeKey = "watermark_font_size"
     private let showLocationInWatermarkKey = "show_location_in_watermark"
@@ -206,12 +205,6 @@ class SettingsManager: ObservableObject {
         }
     }
 
-    @Published var playShutterSound: Bool {
-        didSet {
-            UserDefaults.standard.set(playShutterSound, forKey: playShutterSoundKey)
-        }
-    }
-
     /// 手动拍照：开 = 从剪贴板取车架号，确认后水印里带上；关 = 直接拍照，不读剪贴板
     @Published var manualPhotoVIN: Bool {
         didSet {
@@ -274,7 +267,7 @@ class SettingsManager: ObservableObject {
 
     /// 参与备份文件的设置键
     var backupSettingKeys: [String] {
-        [autoSavePhotoKey, playShutterSoundKey, photoQualityKey, watermarkFontSizeKey,
+        [autoSavePhotoKey, photoQualityKey, watermarkFontSizeKey,
          showLocationInWatermarkKey, customLocationTextKey, watermarkColorKey, watermarkFontScaleKey,
          watermarkCustomColorKey, recognizeAnyCodeKey, scanGlassTransparencyKey, flashModeKey,
          manualPhotoVINKey]
@@ -334,7 +327,6 @@ class SettingsManager: ObservableObject {
     func reloadFromDefaults() {
         let defaults = UserDefaults.standard
         autoSavePhoto = defaults.bool(forKey: autoSavePhotoKey)
-        playShutterSound = defaults.object(forKey: playShutterSoundKey) as? Bool ?? true
         manualPhotoVIN = defaults.object(forKey: manualPhotoVINKey) as? Bool ?? true
         recognizeAnyCode = defaults.object(forKey: recognizeAnyCodeKey) as? Bool ?? true
         scanGlassTransparency = min(max(defaults.object(forKey: scanGlassTransparencyKey) as? Double ?? 0.4, 0), 1)
@@ -395,7 +387,6 @@ class SettingsManager: ObservableObject {
     /// 设置页副标题：当前颜色描述
     private init() {
         self.autoSavePhoto = UserDefaults.standard.bool(forKey: autoSavePhotoKey)
-        self.playShutterSound = UserDefaults.standard.object(forKey: playShutterSoundKey) as? Bool ?? true
         self.manualPhotoVIN = UserDefaults.standard.object(forKey: manualPhotoVINKey) as? Bool ?? true
         self.recognizeAnyCode = UserDefaults.standard.object(forKey: recognizeAnyCodeKey) as? Bool ?? true
         self.scanGlassTransparency = UserDefaults.standard.object(forKey: scanGlassTransparencyKey) as? Double ?? 0.4
