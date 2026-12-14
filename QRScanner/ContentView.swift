@@ -79,6 +79,10 @@ struct ContentView: View {
     @State private var dropNextPhoto = false
     /// 当前预览是否来自手动拍照：是才在点「保存到相册」后走剪贴板车架号确认
     @State private var manualPhotoPreview = false
+    /// 快速预览图：全图处理完之前先显示的小图
+    @State private var quickPhoto: UIImage?
+    /// 当前预览显示的是快速小图、全图还在处理：保存按钮先禁用
+    @State private var previewIsQuick = false
 
     var body: some View {
         ZStack {
@@ -86,6 +90,8 @@ struct ContentView: View {
                 handleScanResult(result: result, symbology: symbology)
             }, onPhotoCaptured: { image in
                 handlePhotoCaptured(image: image)
+            }, onPhotoQuickPreview: { image in
+                handleQuickPreview(image: image)
             }, onPhotoCaptureFailed: { message in
                 handlePhotoCaptureFailed(message)
             }, resetFlag: $resetScanFlag, controller: $scannerController,
@@ -524,6 +530,7 @@ struct ContentView: View {
                     image: image,
                     content: successMessage,
                     isSaving: isSavingPhoto,
+                    isProcessing: previewIsQuick,
                     onSave: { confirmSavePreviewPhoto(image: image) },
                     onCancel: { dismissPreview() }
                 )
@@ -961,23 +968,40 @@ struct ContentView: View {
         pendingDirectionText = nil
         captureForThumbOnly = false
 
-        // 照片还在路上（方向选得比拍照快）：记住选择，照片到了一并重绘水印进预览
+        // 照片还在路上（方向选得比拍照快）：记住选择，照片到了一并重绘水印进预览。
+        // 快速小图已到就先显示小图，全图到了再替换。
         if expectingScanPhoto, !wasThumbOnly, pendingPhoto == nil, !duplicateSkipped {
             directionChosenBeforePhoto = true
             chosenDirectionTitle = chosenTitle
             chosenDirectionContent = contentForWatermark
+            if let quick = quickPhoto {
+                quickPhoto = nil
+                previewIsQuick = true
+                showPreviewPhoto(quick)
+            }
             return
         }
 
-        // 自动拍照模式下照片已拍好：用原图按选定的入库/出库重绘水印再进预览
-        if let raw = pendingRawPhoto, pendingPhoto != nil, let rawImage = UIImage(data: raw) {
-            pendingRawPhoto = nil
-            if let redone = scannerController?.watermarked(rawImage, content: contentForWatermark, direction: chosenTitle) {
-                pendingPhoto = nil
-                scanThumb = redone
-                showPreviewPhoto(redone)
-                return
+        // 自动拍照模式下照片已拍好：先显示照片，水印重绘放后台，好了再替换
+        if let raw = pendingRawPhoto, let photo = pendingPhoto, let controller = scannerController {
+            pendingPhoto = nil
+            previewIsQuick = true
+            showPreviewPhoto(photo)
+            DispatchQueue.global(qos: .userInitiated).async {
+                let redone = UIImage(data: raw).map {
+                    controller.watermarked($0, content: contentForWatermark, direction: chosenTitle)
+                }
+                DispatchQueue.main.async {
+                    guard self.showPreview, self.previewIsQuick else { return }
+                    self.pendingRawPhoto = nil
+                    self.previewIsQuick = false
+                    if let redone {
+                        self.scanThumb = redone
+                        self.previewImage = redone
+                    }
+                }
             }
+            return
         }
         if let image = pendingPhoto {
             pendingPhoto = nil
@@ -1083,6 +1107,31 @@ struct ContentView: View {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 
+    // MARK: - 快速预览：全图处理完之前先显示小图，不让用户干等
+    private func handleQuickPreview(image: UIImage) {
+        // 方向选择已取消 / 只为展示拍的：不用快速预览，全图到了照旧丢弃
+        if dropNextPhoto || captureForThumbOnly { return }
+        if expectingScanPhoto {
+            if directionChosenBeforePhoto {
+                // 方向已选好：立刻进预览显示小图，全图到了重绘水印替换
+                previewIsQuick = true
+                showPreviewPhoto(image)
+            } else {
+                // 还没选方向：小图先存着，选完立刻显示
+                quickPhoto = image
+            }
+            return
+        }
+        if pendingDirectionRecordID != nil {
+            quickPhoto = image
+            return
+        }
+        // 手动拍照：立刻进预览，全图到了替换
+        manualPhotoPreview = true
+        previewIsQuick = true
+        showPreviewPhoto(image)
+    }
+
     // MARK: - 照片拍摄完成，显示预览
     private func handlePhotoCaptured(image: UIImage) {
         // 方向选择已取消，照片才拍完：直接丢弃
@@ -1090,6 +1139,8 @@ struct ContentView: View {
             dropNextPhoto = false
             return
         }
+        previewIsQuick = false
+        quickPhoto = nil
         scanThumb = image
         pendingRawPhoto = scannerController?.lastProcessedJPEG
         // 只为展示拍的一张：不弹预览
@@ -1100,18 +1151,30 @@ struct ContentView: View {
         }
         if expectingScanPhoto {
             expectingScanPhoto = false
-            // 用户已选好方向：按选定的入库/出库重绘水印，直接进预览
+            // 用户已选好方向：先显示处理好的照片，水印重绘放后台，好了再替换
             if directionChosenBeforePhoto {
                 directionChosenBeforePhoto = false
                 let title = chosenDirectionTitle
                 let content = chosenDirectionContent
                 chosenDirectionTitle = nil
                 chosenDirectionContent = nil
-                if let raw = pendingRawPhoto, let rawImage = UIImage(data: raw),
-                   let redone = scannerController?.watermarked(rawImage, content: content, direction: title) {
-                    pendingRawPhoto = nil
-                    scanThumb = redone
-                    showPreviewPhoto(redone)
+                if let raw = pendingRawPhoto, let controller = scannerController {
+                    previewIsQuick = true
+                    showPreviewPhoto(image)
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let redone = UIImage(data: raw).map {
+                            controller.watermarked($0, content: content, direction: title)
+                        }
+                        DispatchQueue.main.async {
+                            guard self.showPreview, self.previewIsQuick else { return }
+                            self.pendingRawPhoto = nil
+                            self.previewIsQuick = false
+                            if let redone {
+                                self.scanThumb = redone
+                                self.previewImage = redone
+                            }
+                        }
+                    }
                     return
                 }
                 pendingRawPhoto = nil
@@ -1150,6 +1213,16 @@ struct ContentView: View {
 
     // MARK: - 拍照失败：恢复界面并允许重新扫描，避免死锁
     private func handlePhotoCaptureFailed(_ message: String) {
+        // 快速预览已经显示、全图处理失败：关掉预览，别卡在处理中
+        if previewIsQuick {
+            previewIsQuick = false
+            quickPhoto = nil
+            withAnimation {
+                showPreview = false
+                previewImage = nil
+            }
+            manualPhotoPreview = false
+        }
         // 方向选择已取消，照片才失败：静默丢弃
         if dropNextPhoto {
             dropNextPhoto = false
@@ -1186,6 +1259,8 @@ struct ContentView: View {
 
     // MARK: - 保存预览照片前：手动拍照且开关开时，先确认剪贴板车架号再保存
     private func confirmSavePreviewPhoto(image: UIImage) {
+        // 显示的还是快速小图、全图没处理完：不能拿小图保存
+        guard !previewIsQuick else { return }
         guard manualPhotoPreview, settings.manualPhotoVIN else {
             savePreviewPhoto(image: image)
             return
@@ -1276,6 +1351,14 @@ struct ContentView: View {
 
     // MARK: - 关闭预览，恢复扫描
     private func dismissPreview() {
+        // 预览里还是快速小图就关掉：全图还没到的，到了直接丢弃，别再弹出来
+        if previewIsQuick {
+            if pendingRawPhoto == nil && pendingPhoto == nil {
+                dropNextPhoto = true
+            }
+            previewIsQuick = false
+        }
+        quickPhoto = nil
         manualPhotoPreview = false
         withAnimation {
             showPreview = false
@@ -1455,6 +1538,8 @@ struct PhotoPreviewView: View {
     let image: UIImage
     let content: String
     let isSaving: Bool
+    /// 显示的是快速小图、全图还在处理
+    var isProcessing: Bool = false
     let onSave: () -> Void
     let onCancel: () -> Void
 
@@ -1506,12 +1591,12 @@ struct PhotoPreviewView: View {
 
                     Button(action: onSave) {
                         HStack(spacing: 8) {
-                            if isSaving {
+                            if isSaving || isProcessing {
                                 ProgressView()
                                     .tint(.white)
                                     .scaleEffect(0.8)
                             }
-                            Text(isSaving ? "保存中..." : "保存到相册")
+                            Text(isSaving ? "保存中..." : (isProcessing ? "处理中..." : "保存到相册"))
                                 .font(.system(size: 16, weight: .semibold))
                         }
                         .foregroundColor(.white)
@@ -1520,7 +1605,7 @@ struct PhotoPreviewView: View {
                         .background(Color.blue)
                         .cornerRadius(12)
                     }
-                    .disabled(isSaving)
+                    .disabled(isSaving || isProcessing)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 40)
@@ -2361,6 +2446,7 @@ struct WatermarkPreview: View {
 struct ScannerWrapperView: UIViewControllerRepresentable {
     var onScan: (String, String) -> Void
     var onPhotoCaptured: ((UIImage) -> Void)?
+    var onPhotoQuickPreview: ((UIImage) -> Void)?
     var onPhotoCaptureFailed: ((String) -> Void)?
     @Binding var resetFlag: Bool
     @Binding var controller: QRScannerViewController?
@@ -2375,6 +2461,7 @@ struct ScannerWrapperView: UIViewControllerRepresentable {
         let vc = QRScannerViewController()
         vc.onScan = onScan
         vc.onPhotoCaptured = onPhotoCaptured
+        vc.onPhotoQuickPreview = onPhotoQuickPreview
         vc.onPhotoCaptureFailed = onPhotoCaptureFailed
         vc.onLensesChanged = { titles, index in
             lensTitles = titles
@@ -2394,6 +2481,7 @@ struct ScannerWrapperView: UIViewControllerRepresentable {
         if !scanRegion.isEmpty { uiViewController.setScanRegion(scanRegion) }
         uiViewController.onScan = onScan
         uiViewController.onPhotoCaptured = onPhotoCaptured
+        uiViewController.onPhotoQuickPreview = onPhotoQuickPreview
         uiViewController.onPhotoCaptureFailed = onPhotoCaptureFailed
         uiViewController.onZoomChanged = { value in
             onZoomChanged?(value)
