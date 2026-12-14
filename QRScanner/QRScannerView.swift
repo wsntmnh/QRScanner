@@ -10,7 +10,6 @@ import AVFoundation
 import AudioToolbox
 import Vision
 import CoreImage
-import ImageIO
 
 class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate, AVCapturePhotoCaptureDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
     static let torchStateDidChangeNotification = Notification.Name("QRScannerViewController.torchStateDidChange")
@@ -18,8 +17,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 识别范围：true = 任何二维码/条形码都识别；false = 只识别 L 开头的 17 位车架号
     var recognizeAnyCode = true
     var onPhotoCaptured: ((UIImage) -> Void)?
-    /// 快速预览图：拍照数据一到先给一张小图显示，全图处理完再走 onPhotoCaptured 替换
-    var onPhotoQuickPreview: ((UIImage) -> Void)?
     var onPhotoCaptureFailed: ((String) -> Void)?
     private var captureSession: AVCaptureSession?
     private var previewLayer: AVCaptureVideoPreviewLayer?
@@ -35,8 +32,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     private let scanCooldown: TimeInterval = 1.5
     private var device: AVCaptureDevice?
     private var pendingWatermarkContent: String?
-    /// 扫码自动拍照时水印等选完入库/出库再重绘，拍完先不画，省一次全图重绘
-    private var pendingDeferWatermark = false
     /// 最近一张照片的原始图（未加水印，JPEG 压缩保存）：选完入库/出库后用它重绘水印。
     /// 存 Data 而不是 UIImage，是为了避免同时常驻两张全分辨率位图（大图容易触发内存告警被系统杀掉）
     private(set) var lastProcessedJPEG: Data?
@@ -47,8 +42,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 条形码（尤其细窄、弯曲、反光的一维码）用系统元数据输出经常读不出，
     /// 这里额外挂一路视频帧，用 Vision 在帧上找码，作为第二道识别通道
     private var videoDataOutput: AVCaptureVideoDataOutput?
-    /// 最近一帧取景画面：点拍照立刻拿它当预览占位，不等对焦和出图
-    private var lastPixelBuffer: CVPixelBuffer?
     private let frameQueue = DispatchQueue(label: "com.shidongliang.qrscanner.frames", qos: .userInitiated)
     private var lastVisionDate = Date.distantPast
     /// 0.5 秒一次足够：元数据通道是实时识别的，这里只是兜底；0.35 秒会让 CPU 长期高负载
@@ -448,29 +441,20 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     private func applyFocusMode(on device: AVCaptureDevice) {
-        // 设备配置统一放 sessionQueue：lockForConfiguration 在主线程会卡住扫描线动画
-        let manualFocus = isManualFocus
-        let lensPosition = manualFocusPosition
-        sessionQueue.async {
-            do {
-                try device.lockForConfiguration()
-                if manualFocus, device.isLockingFocusWithCustomLensPositionSupported {
-                    device.setFocusModeLocked(lensPosition: lensPosition, completionHandler: nil)
-                } else if device.isFocusModeSupported(.continuousAutoFocus) {
-                    // 关平滑对焦：那是给视频看的，镜头移动慢；拍照要快
-                    if device.isSmoothAutoFocusSupported {
-                        device.isSmoothAutoFocusEnabled = false
-                    }
-                    device.focusMode = .continuousAutoFocus
-                }
-                // 连续自动曝光：条码黑条与白底反差是解码前提，曝光漂移会直接把条码“糊”掉
-                if device.isExposureModeSupported(.continuousAutoExposure) {
-                    device.exposureMode = .continuousAutoExposure
-                }
-                device.unlockForConfiguration()
-            } catch {
-                dlog("设置对焦模式失败: \(error.localizedDescription)")
+        do {
+            try device.lockForConfiguration()
+            if isManualFocus, device.isLockingFocusWithCustomLensPositionSupported {
+                device.setFocusModeLocked(lensPosition: manualFocusPosition, completionHandler: nil)
+            } else if device.isFocusModeSupported(.continuousAutoFocus) {
+                device.focusMode = .continuousAutoFocus
             }
+            // 连续自动曝光：条码黑条与白底反差是解码前提，曝光漂移会直接把条码“糊”掉
+            if device.isExposureModeSupported(.continuousAutoExposure) {
+                device.exposureMode = .continuousAutoExposure
+            }
+            device.unlockForConfiguration()
+        } catch {
+            dlog("设置对焦模式失败: \(error.localizedDescription)")
         }
     }
 
@@ -691,13 +675,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     // MARK: - 视频帧回调：Vision 兜底识别（一维码优先）
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard output === videoDataOutput else { return }
-
-        // 先存最近一帧（拍照时立刻当预览占位），再走识别的节流判断
-        if let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
-            scanLock.lock()
-            lastPixelBuffer = pixelBuffer
-            scanLock.unlock()
-        }
 
         // 启动页期间 / 正在处理一次识别 / 还在冷却期，就跳过这一帧
         scanLock.lock()
@@ -959,7 +936,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     // MARK: - 拍照（扫描后自动调用，生成预览图）
-    func capturePhoto(playSound: Bool = true, watermarkContent: String? = nil, deferWatermark: Bool = false) {
+    func capturePhoto(playSound: Bool = true, watermarkContent: String? = nil) {
         guard let photoOutput = photoOutput else {
             DispatchQueue.main.async { [weak self] in
                 self?.onPhotoCaptureFailed?("相机尚未就绪，请稍后重试")
@@ -971,20 +948,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             playShutterSound()
         }
 
-        // 立刻拿最近一帧取景画面当预览占位：对焦 + 全像素出图要一两秒，
-        // 预览先出来，照片好了再替换，用户不用干等
-        scanLock.lock()
-        let frameBuffer = lastPixelBuffer
-        scanLock.unlock()
-        if let frameBuffer {
-            let ciImage = CIImage(cvPixelBuffer: frameBuffer)
-            if let cgImage = Self.vinCIContext.createCGImage(ciImage, from: ciImage.extent) {
-                onPhotoQuickPreview?(UIImage(cgImage: cgImage))
-            }
-        }
-
         self.pendingWatermarkContent = watermarkContent
-        self.pendingDeferWatermark = deferWatermark
 
         // 识别到车架号那一刻镜头往往还在追焦（连续自动对焦 + 手刚举稳），
         // 立刻拍就是糊的。先对扫码框中心单次对焦（钢印字小、反差低，连续自动
@@ -997,13 +961,9 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         // 最多等 1.5 秒，给镜头留够时间对上标签
         let deadline = Date().addingTimeInterval(1.5)
         if !isManualFocus {
-            // 对焦配置真正生效后再开始等（配置在 sessionQueue 异步执行，
-            // 提前轮询会看到旧状态误判已对焦）。配置生效后留 0.05 秒
-            // 让 isAdjustingFocus 置位，再 0.03 秒一轮询，停稳立刻拍。
-            focusOnScanCenter { [weak self] in
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-                    self?.waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: deadline)
-                }
+            focusOnScanCenter()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                self?.waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: deadline)
             }
         } else {
             waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: deadline)
@@ -1012,11 +972,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
     /// 拍照前对扫码框中心单次对焦：钢印字小、反差低，连续自动对焦常常对到背景上，
     /// 等 isAdjustingFocus 停稳也未必是对在车架号上。手动对焦模式下不改动（用户已锁焦）。
-    private func focusOnScanCenter(completion: @escaping () -> Void) {
-        guard !isManualFocus, let device = device, let previewLayer = previewLayer else {
-            completion()
-            return
-        }
+    private func focusOnScanCenter() {
+        guard !isManualFocus, let device = device, let previewLayer = previewLayer else { return }
         let center: CGPoint
         if let rect = scanRegionInView, !rect.isEmpty {
             center = CGPoint(x: rect.midX, y: rect.midY)
@@ -1028,36 +985,24 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             x: min(max(converted.x, 0.05), 0.95),
             y: min(max(converted.y, 0.05), 0.95)
         )
-        // 设备配置放 sessionQueue：lockForConfiguration 在主线程会卡住扫描线动画
-        sessionQueue.async {
-            do {
-                try device.lockForConfiguration()
-                defer { device.unlockForConfiguration() }
-                if device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus) {
-                    if device.isSmoothAutoFocusSupported {
-                        device.isSmoothAutoFocusEnabled = false
-                    }
-                    device.focusPointOfInterest = focusPoint
-                    device.focusMode = .autoFocus
-                }
-                // 曝光也对着扫码框中心：标签反差够，字更清楚
-                if device.isExposurePointOfInterestSupported && device.isExposureModeSupported(.continuousAutoExposure) {
-                    device.exposurePointOfInterest = focusPoint
-                    device.exposureMode = .continuousAutoExposure
-                }
-            } catch {
-                dlog("拍照前对焦失败: \(error.localizedDescription)")
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+            if device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus) {
+                device.focusPointOfInterest = focusPoint
+                device.focusMode = .autoFocus
             }
-            completion()
+        } catch {
+            dlog("拍照前对焦失败: \(error.localizedDescription)")
         }
     }
 
-    /// 等镜头停稳再拍：每 0.03 秒看一次 isAdjustingFocus，停稳或到上限就拍。
+    /// 等镜头停稳再拍：每 0.1 秒看一次 isAdjustingFocus，停稳或到 1 秒上限就拍。
     /// 新的拍照请求会让旧的等待链过期（generation 对不上就直接丢弃），不会连拍两张。
     private func waitForFocusThenCapture(photoOutput: AVCapturePhotoOutput, generation: Int, deadline: Date) {
         guard generation == focusWaitGeneration else { return }
         if let device, device.isAdjustingFocus, Date() < deadline {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
                 self?.waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: deadline)
             }
             return
@@ -1065,66 +1010,51 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         takePhotoNow(photoOutput: photoOutput)
     }
 
-    /// 把照片输出的最大尺寸开到当前镜头支持的最高档。
-    /// 之前从没开过高分辨率，照片被会话预设分辨率封顶（中档只有 1920×1080），
-    /// 缩放锐化再怎么补也补不回没拍到的细节。只能在 sessionQueue 上调用。
+    /// 照片分辨率：开到 4032 宽（约 1200 万像素）封顶。
+    /// 以前没开高分辨率，照片被会话预设封顶（中档只有 1920×1080）不够清；
+    /// 开到 4800 万像素又太慢。4032 宽拍完再按档位缩放，清晰度和速度平衡。
+    /// 只能在 sessionQueue 上调用。
     private func updateMaxPhotoDimensions() {
         guard let photoOutput, let device else { return }
-        if let max = device.activeFormat.supportedMaxPhotoDimensions
+        if let capped = device.activeFormat.supportedMaxPhotoDimensions
+            .filter({ $0.width <= 4032 })
             .max(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) {
-            photoOutput.maxPhotoDimensions = max
+            photoOutput.maxPhotoDimensions = capped
         }
     }
 
     private func takePhotoNow(photoOutput: AVCapturePhotoOutput) {
-        // 闪光灯模式在主线程先读好，后面的设备配置和拍照调用全放 sessionQueue：
-        // lockForConfiguration 和 capturePhoto 在主线程都会卡住扫描线动画
+        // 对上焦后把焦点锁住，曝光期间焦点不再漂移（隔着玻璃时连续自动对焦
+        // 容易被反光 / 水珠带跑）；拍完由 didFinishProcessingPhoto 恢复连续自动对焦。
+        // 手动对焦模式下不动（用户已锁焦）。
+        if !isManualFocus, let device = device, device.isFocusModeSupported(.locked) {
+            do {
+                try device.lockForConfiguration()
+                device.focusMode = .locked
+                device.unlockForConfiguration()
+            } catch {
+                dlog("锁定对焦失败: \(error.localizedDescription)")
+            }
+        }
+        let settings = AVCapturePhotoSettings()
+        // 按 4032 宽封顶的分辨率拍，再由 processPhoto 按档位缩放，缩下来反而更锐
+        settings.maxPhotoDimensions = photoOutput.maxPhotoDimensions
+        // 闪光灯按设置里的模式来（自动/开/关）；无闪光灯的机型/前置镜头直接赋 .auto 会抛异常，
+        // 必须先判断能力，不支持的档位就不设（保持系统默认）
         let desiredFlash: AVCaptureDevice.FlashMode
         switch SettingsManager.shared.flashMode {
         case .auto: desiredFlash = .auto
         case .on: desiredFlash = .on
         case .off: desiredFlash = .off
         }
-        let manualFocus = isManualFocus
-        let device = self.device
-        let quality = SettingsManager.shared.photoQuality
-        sessionQueue.async { [weak self] in
-            guard let self else { return }
-            // 对上焦后把焦点锁住，曝光期间焦点不再漂移（隔着玻璃时连续自动对焦
-            // 容易被反光 / 水珠带跑）；拍完由 didFinishProcessingPhoto 恢复连续自动对焦。
-            // 手动对焦模式下不动（用户已锁焦）。
-            if !manualFocus, let device, device.isFocusModeSupported(.locked) {
-                do {
-                    try device.lockForConfiguration()
-                    device.focusMode = .locked
-                    device.unlockForConfiguration()
-                } catch {
-                    dlog("锁定对焦失败: \(error.localizedDescription)")
-                }
-            }
-            let settings = AVCapturePhotoSettings()
-            // 按传感器全像素拍，再由 processPhoto 按档位缩放，缩下来反而更锐。
-            // 低/中/高档封顶 4032 宽（约 1200 万像素）就够缩放用，避免 4800 万像素
-            // 大图拖慢处理；最高档才用镜头支持的最大尺寸。
-            if quality == .photo {
-                settings.maxPhotoDimensions = photoOutput.maxPhotoDimensions
-            } else if let device,
-                      let capped = device.activeFormat.supportedMaxPhotoDimensions
-                        .filter({ $0.width <= 4032 })
-                        .max(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) {
-                settings.maxPhotoDimensions = capped
-            }
-            // 闪光灯按设置里的模式来（自动/开/关）；无闪光灯的机型/前置镜头直接赋 .auto 会抛异常，
-            // 必须先判断能力，不支持的档位就不设（保持系统默认）
-            if photoOutput.supportedFlashModes.contains(desiredFlash) {
-                settings.flashMode = desiredFlash
-            }
-            // 手持防抖：自动拍一张最稳的，抵消手抖造成的糊
-            if photoOutput.isStillImageStabilizationSupported {
-                settings.isAutoStillImageStabilizationEnabled = true
-            }
-            photoOutput.capturePhoto(with: settings, delegate: self)
+        if photoOutput.supportedFlashModes.contains(desiredFlash) {
+            settings.flashMode = desiredFlash
         }
+        // 手持防抖：自动拍一张最稳的，抵消手抖造成的糊
+        if photoOutput.isStillImageStabilizationSupported {
+            settings.isAutoStillImageStabilizationEnabled = true
+        }
+        photoOutput.capturePhoto(with: settings, delegate: self)
     }
 
     // MARK: - AVCapturePhotoCaptureDelegate
@@ -1145,47 +1075,23 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             return
         }
 
-        guard let imageData = photo.fileDataRepresentation() else {
+        guard let imageData = photo.fileDataRepresentation(),
+              let image = UIImage(data: imageData) else {
             DispatchQueue.main.async { [weak self] in
                 self?.onPhotoCaptureFailed?("照片数据处理失败，请重试")
             }
             return
         }
 
-        // 先给一张快速预览图显示：全像素大图缩放锐化加水印要一两秒，
-        // 不能让用户对着取景画面干等。ImageIO 按 1600px 解码很快。
-        if let source = CGImageSourceCreateWithData(imageData as CFData, nil) {
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 1200
-            ]
-            if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
-                let quick = UIImage(cgImage: cgImage)
-                DispatchQueue.main.async { [weak self] in
-                    self?.onPhotoQuickPreview?(quick)
-                }
-            }
-        }
+        // 按“照片清晰度”档位缩放 + 锐化：保持原始宽高比，不再把画面硬拉伸成固定尺寸
+        let processedImage = SettingsManager.shared.processPhoto(image)
+        lastProcessedJPEG = processedImage.jpegData(compressionQuality: 0.94)
 
-        // 按“照片清晰度”档位缩放 + 锐化：低/中/高档用 ImageIO 直接按目标尺寸解码，
-        // 不先解全图再缩放，省一遍大图处理；最高档保持原始像素
-        guard let processedImage = SettingsManager.shared.processPhoto(data: imageData) else {
-            DispatchQueue.main.async { [weak self] in
-                self?.onPhotoCaptureFailed?("照片数据处理失败，请重试")
-            }
-            return
-        }
-        lastProcessedJPEG = processedImage.jpegData(compressionQuality: 0.97)
+        let watermarkedImage = watermarked(processedImage, content: pendingWatermarkContent, direction: nil)
 
-        // 扫码自动拍照的水印等选完入库/出库后重绘，这里先不画，省一次全图重绘
-        let resultImage = pendingDeferWatermark
-            ? processedImage
-            : watermarked(processedImage, content: pendingWatermarkContent, direction: nil)
-
-        // 将照片传回 SwiftUI 进行预览
+        // 将带水印的照片传回 SwiftUI 进行预览
         DispatchQueue.main.async { [weak self] in
-            self?.onPhotoCaptured?(resultImage)
+            self?.onPhotoCaptured?(watermarkedImage)
         }
     }
 
