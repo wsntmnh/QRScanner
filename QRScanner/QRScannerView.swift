@@ -441,20 +441,25 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     private func applyFocusMode(on device: AVCaptureDevice) {
-        do {
-            try device.lockForConfiguration()
-            if isManualFocus, device.isLockingFocusWithCustomLensPositionSupported {
-                device.setFocusModeLocked(lensPosition: manualFocusPosition, completionHandler: nil)
-            } else if device.isFocusModeSupported(.continuousAutoFocus) {
-                device.focusMode = .continuousAutoFocus
+        // 设备配置统一放 sessionQueue：lockForConfiguration 在主线程会卡住扫描线动画
+        let manualFocus = isManualFocus
+        let lensPosition = manualFocusPosition
+        sessionQueue.async {
+            do {
+                try device.lockForConfiguration()
+                if manualFocus, device.isLockingFocusWithCustomLensPositionSupported {
+                    device.setFocusModeLocked(lensPosition: lensPosition, completionHandler: nil)
+                } else if device.isFocusModeSupported(.continuousAutoFocus) {
+                    device.focusMode = .continuousAutoFocus
+                }
+                // 连续自动曝光：条码黑条与白底反差是解码前提，曝光漂移会直接把条码“糊”掉
+                if device.isExposureModeSupported(.continuousAutoExposure) {
+                    device.exposureMode = .continuousAutoExposure
+                }
+                device.unlockForConfiguration()
+            } catch {
+                dlog("设置对焦模式失败: \(error.localizedDescription)")
             }
-            // 连续自动曝光：条码黑条与白底反差是解码前提，曝光漂移会直接把条码“糊”掉
-            if device.isExposureModeSupported(.continuousAutoExposure) {
-                device.exposureMode = .continuousAutoExposure
-            }
-            device.unlockForConfiguration()
-        } catch {
-            dlog("设置对焦模式失败: \(error.localizedDescription)")
         }
     }
 
@@ -985,15 +990,18 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             x: min(max(converted.x, 0.05), 0.95),
             y: min(max(converted.y, 0.05), 0.95)
         )
-        do {
-            try device.lockForConfiguration()
-            defer { device.unlockForConfiguration() }
-            if device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus) {
-                device.focusPointOfInterest = focusPoint
-                device.focusMode = .autoFocus
+        // 设备配置放 sessionQueue：lockForConfiguration 在主线程会卡住扫描线动画
+        sessionQueue.async {
+            do {
+                try device.lockForConfiguration()
+                defer { device.unlockForConfiguration() }
+                if device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus) {
+                    device.focusPointOfInterest = focusPoint
+                    device.focusMode = .autoFocus
+                }
+            } catch {
+                dlog("拍照前对焦失败: \(error.localizedDescription)")
             }
-        } catch {
-            dlog("拍照前对焦失败: \(error.localizedDescription)")
         }
     }
 
@@ -1011,41 +1019,48 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     private func takePhotoNow(photoOutput: AVCapturePhotoOutput) {
-        // 对上焦后把焦点锁住，曝光期间焦点不再漂移（隔着玻璃时连续自动对焦
-        // 容易被反光 / 水珠带跑）；拍完由 didFinishProcessingPhoto 恢复连续自动对焦。
-        // 手动对焦模式下不动（用户已锁焦）。
-        if !isManualFocus, let device = device, device.isFocusModeSupported(.locked) {
-            do {
-                try device.lockForConfiguration()
-                device.focusMode = .locked
-                device.unlockForConfiguration()
-            } catch {
-                dlog("锁定对焦失败: \(error.localizedDescription)")
-            }
-        }
-        let settings = AVCapturePhotoSettings()
-        // 全分辨率：会话预设是 720p/1080p 时（照片清晰度设了低/中档），不开启
-        // 高分辨率的话照片只按会话分辨率拍，本身就是糊的；开启后按传感器全像素拍，
-        // 再由 processPhoto 按档位缩放，缩下来反而更锐。
-        if photoOutput.isHighResolutionCaptureEnabled {
-            settings.isHighResolutionPhotoEnabled = true
-        }
-        // 闪光灯按设置里的模式来（自动/开/关）；无闪光灯的机型/前置镜头直接赋 .auto 会抛异常，
-        // 必须先判断能力，不支持的档位就不设（保持系统默认）
+        // 闪光灯模式在主线程先读好，后面的设备配置和拍照调用全放 sessionQueue：
+        // lockForConfiguration 和 capturePhoto 在主线程都会卡住扫描线动画
         let desiredFlash: AVCaptureDevice.FlashMode
         switch SettingsManager.shared.flashMode {
         case .auto: desiredFlash = .auto
         case .on: desiredFlash = .on
         case .off: desiredFlash = .off
         }
-        if photoOutput.supportedFlashModes.contains(desiredFlash) {
-            settings.flashMode = desiredFlash
+        let manualFocus = isManualFocus
+        let device = self.device
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            // 对上焦后把焦点锁住，曝光期间焦点不再漂移（隔着玻璃时连续自动对焦
+            // 容易被反光 / 水珠带跑）；拍完由 didFinishProcessingPhoto 恢复连续自动对焦。
+            // 手动对焦模式下不动（用户已锁焦）。
+            if !manualFocus, let device, device.isFocusModeSupported(.locked) {
+                do {
+                    try device.lockForConfiguration()
+                    device.focusMode = .locked
+                    device.unlockForConfiguration()
+                } catch {
+                    dlog("锁定对焦失败: \(error.localizedDescription)")
+                }
+            }
+            let settings = AVCapturePhotoSettings()
+            // 全分辨率：会话预设是 720p/1080p 时（照片清晰度设了低/中档），不开启
+            // 高分辨率的话照片只按会话分辨率拍，本身就是糊的；开启后按传感器全像素拍，
+            // 再由 processPhoto 按档位缩放，缩下来反而更锐。
+            if photoOutput.isHighResolutionCaptureEnabled {
+                settings.isHighResolutionPhotoEnabled = true
+            }
+            // 闪光灯按设置里的模式来（自动/开/关）；无闪光灯的机型/前置镜头直接赋 .auto 会抛异常，
+            // 必须先判断能力，不支持的档位就不设（保持系统默认）
+            if photoOutput.supportedFlashModes.contains(desiredFlash) {
+                settings.flashMode = desiredFlash
+            }
+            // 手持防抖：自动拍一张最稳的，抵消手抖造成的糊
+            if photoOutput.isStillImageStabilizationSupported {
+                settings.isAutoStillImageStabilizationEnabled = true
+            }
+            photoOutput.capturePhoto(with: settings, delegate: self)
         }
-        // 手持防抖：自动拍一张最稳的，抵消手抖造成的糊
-        if photoOutput.isStillImageStabilizationSupported {
-            settings.isAutoStillImageStabilizationEnabled = true
-        }
-        photoOutput.capturePhoto(with: settings, delegate: self)
     }
 
     // MARK: - AVCapturePhotoCaptureDelegate
