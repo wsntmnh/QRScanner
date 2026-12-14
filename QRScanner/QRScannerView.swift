@@ -7,7 +7,6 @@
 
 import UIKit
 import AVFoundation
-import AudioToolbox
 import Vision
 import CoreImage
 
@@ -507,13 +506,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         }
     }
 
-    // MARK: - 快门声音
-    /// 使用系统相机快门音（ID 1108）。工程内并未附带自定义 shutter.wav，
-    /// 原先“优先读 bundle 音频、失败再回落系统音”的分支永远走不到自定义音，已移除。
-    func playShutterSound() {
-        AudioServicesPlaySystemSound(1108)
-    }
-
     // MARK: - 权限检查
     private func checkPermission() {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -944,14 +936,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             return
         }
 
-        // 系统拍照本身会响一声快门，再手动播一声就是两声。
-        // 关掉系统快门声，只保留手动播的这一声；设置里关了就完全静音。
-        if #available(iOS 18.0, *) {
-            photoOutput.isShutterSoundSuppressionEnabled = true
-        }
-        if playSound {
-            playShutterSound()
-        }
+        // 不手动播快门声：系统拍照本身会响一声，手动再播就是两声
 
         self.pendingWatermarkContent = watermarkContent
 
