@@ -69,6 +69,14 @@ struct ContentView: View {
     @State private var scanThumb: UIImage?
     /// 只为在结果里显示照片而拍的这一张：不进预览、不保存
     @State private var captureForThumbOnly = false
+    /// 扫码自动拍照还在路上：方向选择先弹出来，照片拍完再进预览，不让用户干等
+    @State private var expectingScanPhoto = false
+    /// 用户已在照片拍完前选好方向：记住选择，照片到了一并重绘水印进预览
+    @State private var directionChosenBeforePhoto = false
+    @State private var chosenDirectionTitle: String?
+    @State private var chosenDirectionContent: String?
+    /// 方向选择已取消但照片还在路上：拍完直接丢弃，不弹预览
+    @State private var dropNextPhoto = false
     /// 当前预览是否来自手动拍照：是才在点「保存到相册」后走剪贴板车架号确认
     @State private var manualPhotoPreview = false
 
@@ -930,6 +938,12 @@ struct ContentView: View {
         }
         if duplicateSkipped {
             pendingPhoto = nil
+            pendingRawPhoto = nil
+            if expectingScanPhoto {
+                // 照片还在路上，拍完丢弃，不弹预览
+                expectingScanPhoto = false
+                dropNextPhoto = true
+            }
             scannerController?.resetScan()
             if let text = pendingDirectionText {
                 UIPasteboard.general.string = ScanRecord.vinInText(text) ?? text
@@ -939,17 +953,27 @@ struct ContentView: View {
         }
         let chosenTitle = direction?.rawValue
         let contentForWatermark = pendingDirectionText
+        let wasThumbOnly = captureForThumbOnly
 
         withAnimation { showDirectionPicker = false }
         pendingDirectionRecordID = nil
         pendingDirectionText = nil
         captureForThumbOnly = false
 
+        // 照片还在路上（方向选得比拍照快）：记住选择，照片到了一并重绘水印进预览
+        if expectingScanPhoto, !wasThumbOnly, pendingPhoto == nil, !duplicateSkipped {
+            directionChosenBeforePhoto = true
+            chosenDirectionTitle = chosenTitle
+            chosenDirectionContent = contentForWatermark
+            return
+        }
+
         // 自动拍照模式下照片已拍好：用原图按选定的入库/出库重绘水印再进预览
         if let raw = pendingRawPhoto, pendingPhoto != nil, let rawImage = UIImage(data: raw) {
             pendingRawPhoto = nil
             if let redone = scannerController?.watermarked(rawImage, content: contentForWatermark, direction: chosenTitle) {
                 pendingPhoto = nil
+                scanThumb = redone
                 showPreviewPhoto(redone)
                 return
             }
@@ -997,10 +1021,18 @@ struct ContentView: View {
             withAnimation {
                 showSuccess = true
             }
-            // 照片拍完后再弹入库/出库选择（见 handlePhotoCaptured）
+            // 方向选择立刻弹出来，不等照片：拍照在后台进行，
+            // 选完方向照片还没好就等它到了一并进预览（见 handlePhotoCaptured）
             pendingDirectionRecordID = recordID
             pendingDirectionText = result
-            scannerController?.capturePhoto(playSound: settings.playShutterSound, watermarkContent: result)
+            expectingScanPhoto = true
+            withAnimation { showDirectionPicker = true }
+            scannerController?.capturePhoto(playSound: settings.playShutterSound, watermarkContent: result, deferWatermark: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                withAnimation {
+                    showSuccess = false
+                }
+            }
         } else {
             withAnimation {
                 showSuccess = true
@@ -1009,6 +1041,7 @@ struct ContentView: View {
             pendingDirectionRecordID = recordID
             pendingDirectionText = result
             captureForThumbOnly = true
+            expectingScanPhoto = true
             withAnimation { showDirectionPicker = true }
             scannerController?.capturePhoto(playSound: false, watermarkContent: result)
             // 只收起成功提示；方向没选完之前不要放开识别，否则弹层后面还能再扫一单、把待确认记录顶掉
@@ -1030,6 +1063,14 @@ struct ContentView: View {
         pendingPhoto = nil
         pendingRawPhoto = nil
         captureForThumbOnly = false
+        if expectingScanPhoto {
+            // 照片还在路上，拍完丢弃，不弹预览
+            expectingScanPhoto = false
+            dropNextPhoto = true
+        }
+        directionChosenBeforePhoto = false
+        chosenDirectionTitle = nil
+        chosenDirectionContent = nil
         scanThumb = nil
         successMessage = ""
         withAnimation {
@@ -1043,11 +1084,41 @@ struct ContentView: View {
 
     // MARK: - 照片拍摄完成，显示预览
     private func handlePhotoCaptured(image: UIImage) {
+        // 方向选择已取消，照片才拍完：直接丢弃
+        if dropNextPhoto {
+            dropNextPhoto = false
+            return
+        }
         scanThumb = image
         pendingRawPhoto = scannerController?.lastProcessedJPEG
         // 只为展示拍的一张：不弹预览
         if captureForThumbOnly {
             captureForThumbOnly = false
+            expectingScanPhoto = false
+            return
+        }
+        if expectingScanPhoto {
+            expectingScanPhoto = false
+            // 用户已选好方向：按选定的入库/出库重绘水印，直接进预览
+            if directionChosenBeforePhoto {
+                directionChosenBeforePhoto = false
+                let title = chosenDirectionTitle
+                let content = chosenDirectionContent
+                chosenDirectionTitle = nil
+                chosenDirectionContent = nil
+                if let raw = pendingRawPhoto, let rawImage = UIImage(data: raw),
+                   let redone = scannerController?.watermarked(rawImage, content: content, direction: title) {
+                    pendingRawPhoto = nil
+                    scanThumb = redone
+                    showPreviewPhoto(redone)
+                    return
+                }
+                pendingRawPhoto = nil
+                showPreviewPhoto(image)
+                return
+            }
+            // 还没选方向：照片先存着，方向选择已经在屏幕上，选完再进预览
+            pendingPhoto = image
             return
         }
         // 还没选入库/出库：先弹出选择，选完再显示预览
@@ -1078,9 +1149,25 @@ struct ContentView: View {
 
     // MARK: - 拍照失败：恢复界面并允许重新扫描，避免死锁
     private func handlePhotoCaptureFailed(_ message: String) {
+        // 方向选择已取消，照片才失败：静默丢弃
+        if dropNextPhoto {
+            dropNextPhoto = false
+            return
+        }
         // 只为展示拍的一张失败：静默忽略，不打断识别流程
         if captureForThumbOnly {
             captureForThumbOnly = false
+            expectingScanPhoto = false
+            return
+        }
+        expectingScanPhoto = false
+        // 用户已选好方向但照片失败：记录已落库，只提示，不再弹选择
+        if directionChosenBeforePhoto {
+            directionChosenBeforePhoto = false
+            chosenDirectionTitle = nil
+            chosenDirectionContent = nil
+            showError(message: message)
+            resetScanFlag = true
             return
         }
         withAnimation {
@@ -1115,13 +1202,22 @@ struct ContentView: View {
     /// 确认添加车架号：用拍照原图重绘水印（带车架号），与扫码自动拍照的水印样式一致
     private func addVINAndSavePreviewPhoto() {
         guard let image = previewImage else { return }
-        if let raw = pendingRawPhoto, let rawImage = UIImage(data: raw),
-           let redone = scannerController?.watermarked(rawImage, content: manualVINToConfirm, direction: nil) {
-            savePreviewPhoto(image: redone)
+        guard let raw = pendingRawPhoto, let controller = scannerController else {
+            // 原图丢失时退回直接保存
+            savePreviewPhoto(image: image)
             return
         }
-        // 原图丢失时退回直接保存
-        savePreviewPhoto(image: image)
+        // 重绘水印是大图处理，放后台做，不冻界面
+        let vin = manualVINToConfirm
+        isSavingPhoto = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let redone = UIImage(data: raw).flatMap {
+                controller.watermarked($0, content: vin, direction: nil)
+            }
+            DispatchQueue.main.async {
+                savePreviewPhoto(image: redone ?? image)
+            }
+        }
     }
 
     // MARK: - 保存预览照片
@@ -1129,16 +1225,18 @@ struct ContentView: View {
         isSavingPhoto = true
 
         PHPhotoLibrary.requestAuthorization { status in
-            DispatchQueue.main.async {
-                guard status == .authorized || status == .limited else {
+            guard status == .authorized || status == .limited else {
+                DispatchQueue.main.async {
                     isSavingPhoto = false
                     errorMessage = "没有相册写入权限"
                     showError = true
-                    return
                 }
+                return
+            }
 
-                // 按“照片清晰度”档位对应的 JPEG 质量写文件后再入库，
-                // 这样档位不仅影响分辨率，也真正控制了最终文件的体积（原先直接写 UIImage，质量参数被忽略）
+            // 编码大图放后台做，不冻界面。按“照片清晰度”档位对应的 JPEG 质量写文件后再入库，
+            // 这样档位不仅影响分辨率，也真正控制了最终文件的体积（原先直接写 UIImage，质量参数被忽略）
+            DispatchQueue.global(qos: .userInitiated).async {
                 let jpegData = image.jpegData(compressionQuality: SettingsManager.shared.photoQuality.jpegQuality)
                 var tempURL: URL?
                 if let data = jpegData {
