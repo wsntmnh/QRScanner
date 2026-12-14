@@ -1010,16 +1010,15 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         takePhotoNow(photoOutput: photoOutput)
     }
 
-    /// 照片分辨率：开到 4032 宽（约 1200 万像素）封顶。
-    /// 以前没开高分辨率，照片被会话预设封顶（中档只有 1920×1080）不够清；
-    /// 开到 4800 万像素又太慢。4032 宽拍完再按档位缩放，清晰度和速度平衡。
+    /// 照片分辨率：输出开到镜头支持的最大尺寸（最高档用全像素，
+    /// Pro 机型 4800 万像素）；其他档拍照时封顶 4032 宽。
+    /// 以前没开高分辨率，照片被会话预设封顶不够清。
     /// 只能在 sessionQueue 上调用。
     private func updateMaxPhotoDimensions() {
         guard let photoOutput, let device else { return }
-        if let capped = device.activeFormat.supportedMaxPhotoDimensions
-            .filter({ $0.width <= 4032 })
+        if let max = device.activeFormat.supportedMaxPhotoDimensions
             .max(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) {
-            photoOutput.maxPhotoDimensions = capped
+            photoOutput.maxPhotoDimensions = max
         }
     }
 
@@ -1037,8 +1036,15 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             }
         }
         let settings = AVCapturePhotoSettings()
-        // 按 4032 宽封顶的分辨率拍，再由 processPhoto 按档位缩放，缩下来反而更锐
-        settings.maxPhotoDimensions = photoOutput.maxPhotoDimensions
+        // 最高档按传感器全像素拍；低/中/高档封顶 4032 宽，拍完再按档位缩放
+        if SettingsManager.shared.photoQuality == .photo {
+            settings.maxPhotoDimensions = photoOutput.maxPhotoDimensions
+        } else if let device,
+                  let capped = device.activeFormat.supportedMaxPhotoDimensions
+                    .filter({ $0.width <= 4032 })
+                    .max(by: { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }) {
+            settings.maxPhotoDimensions = capped
+        }
         // 闪光灯按设置里的模式来（自动/开/关）；无闪光灯的机型/前置镜头直接赋 .auto 会抛异常，
         // 必须先判断能力，不支持的档位就不设（保持系统默认）
         let desiredFlash: AVCaptureDevice.FlashMode
