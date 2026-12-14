@@ -995,6 +995,7 @@ struct ContentView: View {
                     guard self.showPreview, self.previewIsQuick else { return }
                     self.pendingRawPhoto = nil
                     self.previewIsQuick = false
+                    self.scannerController?.pauseCapture()
                     if let redone {
                         self.scanThumb = redone
                         self.previewImage = redone
@@ -1169,6 +1170,7 @@ struct ContentView: View {
                             guard self.showPreview, self.previewIsQuick else { return }
                             self.pendingRawPhoto = nil
                             self.previewIsQuick = false
+                            self.scannerController?.pauseCapture()
                             if let redone {
                                 self.scanThumb = redone
                                 self.previewImage = redone
@@ -1203,8 +1205,11 @@ struct ContentView: View {
     /// 进入照片预览
     private func showPreviewPhoto(_ image: UIImage) {
         previewImage = image
-        // 预览期间暂停取景，省电降温；关闭预览时通过 resetScan 恢复
-        scannerController?.pauseCapture()
+        // 预览期间暂停取景，省电降温；关闭预览时通过 resetScan 恢复。
+        // 显示的还是占位小图时不能停：照片还在拍，停会话会把拍照打断。
+        if !previewIsQuick {
+            scannerController?.pauseCapture()
+        }
         withAnimation {
             showSuccess = false
             showPreview = true
