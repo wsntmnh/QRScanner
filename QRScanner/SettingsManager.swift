@@ -434,7 +434,7 @@ class SettingsManager: ObservableObject {
         var resultImg = scaleImage(image, maxSide: quality.maxOutputPixelSide)
 
         if quality.enableSharpen {
-            resultImg = sharpenImage(resultImg, radius:0.8, sharpness:0.35)
+            resultImg = sharpenImage(resultImg, radius:0.8, sharpness:0.45)
         }
         return resultImg
     }
@@ -455,7 +455,7 @@ class SettingsManager: ObservableObject {
             if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
                 var resultImg = UIImage(cgImage: cgImage)
                 if quality.enableSharpen {
-                    resultImg = sharpenImage(resultImg, radius: 0.8, sharpness: 0.35)
+                    resultImg = sharpenImage(resultImg, radius: 0.8, sharpness: 0.45)
                 }
                 return resultImg
             }
