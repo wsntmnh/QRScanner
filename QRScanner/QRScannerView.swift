@@ -81,6 +81,10 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     private var focusApplyWorkItem: DispatchWorkItem?
     /// 拍照前等对焦的代次：新的拍照请求会让旧的等待链过期，避免连拍两张
     private var focusWaitGeneration = 0
+    /// 用户最近点按对焦的位置（设备坐标）和时间：5 秒内拍照就用这个点，
+    /// 不再强制对回扫码框中心，否则点按对焦等于没点（Ws 2026-12-17 反馈）。
+    private var lastTapFocusPoint: CGPoint?
+    private var lastTapFocusTime: Date?
 
     /// 当前设备是否支持自定义焦距锁定（绝大多数 iPhone 支持，少数外接/老设备不支持）
     var supportsManualFocus: Bool {
@@ -986,6 +990,12 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 等 isAdjustingFocus 停稳也未必是对在车架号上。手动对焦模式下不改动（用户已锁焦）。
     private func focusOnScanCenter() {
         guard !isManualFocus, let device = device, let previewLayer = previewLayer else { return }
+        // 用户刚点按对焦过（5 秒内）就尊重那个点，不抢回扫码框中心
+        if let tapPoint = lastTapFocusPoint, let tapTime = lastTapFocusTime,
+           Date().timeIntervalSince(tapTime) < 5 {
+            applyFocusAndExposure(device: device, point: tapPoint)
+            return
+        }
         let center: CGPoint
         if let rect = scanRegionInView, !rect.isEmpty {
             center = CGPoint(x: rect.midX, y: rect.midY)
@@ -997,6 +1007,10 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             x: min(max(converted.x, 0.05), 0.95),
             y: min(max(converted.y, 0.05), 0.95)
         )
+        applyFocusAndExposure(device: device, point: focusPoint)
+    }
+
+    private func applyFocusAndExposure(device: AVCaptureDevice, point focusPoint: CGPoint) {
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
@@ -1392,6 +1406,9 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             x: min(max(converted.x, 0.05), 0.95),
             y: min(max(converted.y, 0.05), 0.95)
         )
+        // 记住点按位置：5 秒内拍照用这个点对焦，不被扫码框中心覆盖
+        lastTapFocusPoint = focusPoint
+        lastTapFocusTime = Date()
 
         do {
             try device.lockForConfiguration()
