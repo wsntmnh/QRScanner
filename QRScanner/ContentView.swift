@@ -1004,7 +1004,7 @@ struct ContentView: View {
             // 照片拍完后再弹入库/出库选择（见 handlePhotoCaptured）
             pendingDirectionRecordID = recordID
             pendingDirectionText = result
-            scannerController?.capturePhoto(watermarkContent: result)
+            scannerController?.capturePhoto(watermarkContent: result, fast: true)
         } else {
             withAnimation {
                 showSuccess = true
@@ -1014,7 +1014,7 @@ struct ContentView: View {
             pendingDirectionText = result
             captureForThumbOnly = true
             withAnimation { showDirectionPicker = true }
-            scannerController?.capturePhoto(watermarkContent: result)
+            scannerController?.capturePhoto(watermarkContent: result, fast: true)
             // 只收起成功提示；方向没选完之前不要放开识别，否则弹层后面还能再扫一单、把待确认记录顶掉
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 withAnimation {
