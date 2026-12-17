@@ -1231,11 +1231,17 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             locationText = NSAttributedString(string: truncatedAddress, attributes: locationAttributes)
         }
 
+        // 拍摄参数行（Ws 要求照片带这些信息）：ISO/快门/镜头等，字号略小
+        let diagnosticFont = UIFont.systemFont(ofSize: fontSizeSetting.contentFontSize * textScale * 0.85, weight: .medium)
+        let diagnosticText = lastCaptureDiagnostic.isEmpty ? nil
+            : NSAttributedString(string: lastCaptureDiagnostic, attributes: [.font: diagnosticFont, .foregroundColor: textColor])
+
         let maxTextWidth = size.width - 40 * layoutScale
         let timeSize = timeText.boundingRect(with: CGSize(width: maxTextWidth, height: 40 * textScale), options: .usesLineFragmentOrigin, context: nil).size
         let contentSize = contentText.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size
         let directionSize = directionText?.boundingRect(with: CGSize(width: maxTextWidth, height: 34 * textScale), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
         let locationSize = locationText?.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
+        let diagnosticSize = diagnosticText?.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
 
         let padding: CGFloat = 12 * textScale
         let interItemSpacing: CGFloat = 4 * textScale
@@ -1249,7 +1255,10 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         if locationText != nil {
             watermarkHeight += locationSize.height + interItemSpacing
         }
-        let watermarkWidth = max(timeSize.width, max(directionSize.width, max(contentSize.width, locationSize.width))) + padding * 2
+        if diagnosticText != nil {
+            watermarkHeight += diagnosticSize.height + interItemSpacing
+        }
+        let watermarkWidth = max(timeSize.width, max(directionSize.width, max(contentSize.width, max(locationSize.width, diagnosticSize.width)))) + padding * 2
 
         let leftMargin: CGFloat = 16 * layoutScale
         let bottomMargin: CGFloat = 30 * layoutScale
@@ -1280,6 +1289,11 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
         if let locationText = locationText {
             locationText.draw(at: CGPoint(x: watermarkRect.minX + padding, y: drawY))
+            drawY += locationSize.height + interItemSpacing
+        }
+
+        if let diagnosticText = diagnosticText {
+            diagnosticText.draw(at: CGPoint(x: watermarkRect.minX + padding, y: drawY))
         }
 
         return UIGraphicsGetImageFromCurrentImageContext() ?? image
