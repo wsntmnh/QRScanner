@@ -91,10 +91,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     private var focusApplyWorkItem: DispatchWorkItem?
     /// 拍照前等对焦的代次：新的拍照请求会让旧的等待链过期，避免连拍两张
     private var focusWaitGeneration = 0
-    /// 用户最近点按对焦的位置（设备坐标）和时间：5 秒内拍照就用这个点，
-    /// 不再强制对回扫码框中心，否则点按对焦等于没点（Ws 2026-12-17 反馈）。
-    private var lastTapFocusPoint: CGPoint?
-    private var lastTapFocusTime: Date?
 
     /// 当前设备是否支持自定义焦距锁定（绝大多数 iPhone 支持，少数外接/老设备不支持）
     var supportsManualFocus: Bool {
@@ -984,10 +980,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         focusWaitGeneration += 1
         let generation = focusWaitGeneration
         // 隔着车窗玻璃拍标签时自动对焦要找更久（反光 / 水珠会干扰），
-        // 最多等 1.5 秒，给镜头留够时间对上标签。夜里光线弱（ISO 高）时
-        // 对焦拉风箱、曝光调整都更慢，上限放宽到 2.5 秒，避免没对上焦就拍糊。
-        let isLowLight = (device?.iso ?? 0) > 800
-        let deadline = Date().addingTimeInterval(isLowLight ? 2.5 : 1.5)
+        // 最多等 1.5 秒，给镜头留够时间对上标签（2.10.1 逻辑，Ws 要求恢复）
+        let deadline = Date().addingTimeInterval(1.5)
         if !isManualFocus {
             focusOnScanCenter()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
@@ -1002,12 +996,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 等 isAdjustingFocus 停稳也未必是对在车架号上。手动对焦模式下不改动（用户已锁焦）。
     private func focusOnScanCenter() {
         guard !isManualFocus, let device = device, let previewLayer = previewLayer else { return }
-        // 用户刚点按对焦过（5 秒内）就尊重那个点，不抢回扫码框中心
-        if let tapPoint = lastTapFocusPoint, let tapTime = lastTapFocusTime,
-           Date().timeIntervalSince(tapTime) < 5 {
-            applyFocusAndExposure(device: device, point: tapPoint)
-            return
-        }
         let center: CGPoint
         if let rect = scanRegionInView, !rect.isEmpty {
             center = CGPoint(x: rect.midX, y: rect.midY)
@@ -1030,12 +1018,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
                 device.focusPointOfInterest = focusPoint
                 device.focusMode = .autoFocus
             }
-            // 测光点也对准扫码框中心：夜里背景暗、标签被手电照亮时，
-            // 按全画面测光会把标签拍过曝或快门拖太长手抖糊；对准标签测光更准。
-            if device.isExposurePointOfInterestSupported && device.isExposureModeSupported(.autoExpose) {
-                device.exposurePointOfInterest = focusPoint
-                device.exposureMode = .autoExpose
-            }
         } catch {
             dlog("拍照前对焦失败: \(error.localizedDescription)")
         }
@@ -1046,7 +1028,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 新的拍照请求会让旧的等待链过期（generation 对不上就直接丢弃），不会连拍两张。
     private func waitForFocusThenCapture(photoOutput: AVCapturePhotoOutput, generation: Int, deadline: Date) {
         guard generation == focusWaitGeneration else { return }
-        if let device, device.isAdjustingFocus || device.isAdjustingExposure, Date() < deadline {
+        if let device, device.isAdjustingFocus, Date() < deadline {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
                 self?.waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: deadline)
             }
@@ -1082,22 +1064,13 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             }
         }
         let settings = AVCapturePhotoSettings()
-        // 高质量优先：开启系统夜间多帧融合处理，暗光下明显更清晰；
-        // 默认均衡档夜里容易糊。处理稍慢一点，换清晰度值得。
-        if photoOutput.maxPhotoQualityPrioritization.rawValue >= AVCapturePhotoOutput.QualityPrioritization.quality.rawValue {
-            settings.photoQualityPrioritization = .quality
-        }
         // 按 4032 宽封顶的分辨率拍，再由 processPhoto 按档位缩放，缩下来反而更锐
         settings.maxPhotoDimensions = photoOutput.maxPhotoDimensions
         // 闪光灯按设置里的模式来（自动/开/关）；无闪光灯的机型/前置镜头直接赋 .auto 会抛异常，
         // 必须先判断能力，不支持的档位就不设（保持系统默认）
-        var desiredFlash: AVCaptureDevice.FlashMode
+        let desiredFlash: AVCaptureDevice.FlashMode
         switch SettingsManager.shared.flashMode {
-        case .auto:
-            // 夜里自动补光：ISO 高说明光线弱，自动档常因屏幕/灯光亮误判不闪，
-            // 快门拖到 1/50 手抖糊（Ws 2026-12-17 诊断 ISO500 1/50s）。
-            // ISO>200 时强制闪光冻结画面；用户手动关闪光灯时不干预。
-            desiredFlash = (device?.iso ?? 0) > 200 ? .on : .auto
+        case .auto: desiredFlash = .auto
         case .on: desiredFlash = .on
         case .off: desiredFlash = .off
         }
@@ -1438,9 +1411,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             x: min(max(converted.x, 0.05), 0.95),
             y: min(max(converted.y, 0.05), 0.95)
         )
-        // 记住点按位置：5 秒内拍照用这个点对焦，不被扫码框中心覆盖
-        lastTapFocusPoint = focusPoint
-        lastTapFocusTime = Date()
 
         do {
             try device.lockForConfiguration()
