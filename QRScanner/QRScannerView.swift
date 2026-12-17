@@ -990,7 +990,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         // 自动扫码拍照走快速通道：识别到码说明已经对上焦，最多等 0.8 秒，
         // 不然从识别到快门拖几秒，用户已经移动了，照片就不是识别那一刻的
         // （Ws 2026-12-17 反馈自动拍照反应太慢、预览不是第一次的照片）。
-        let deadline = Date().addingTimeInterval(fast ? 0.8 : (isLowLight ? 2.5 : 1.5))
+        let deadline = Date().addingTimeInterval(fast ? SettingsManager.shared.autoPhotoWait : (isLowLight ? 2.5 : 1.5))
         if !isManualFocus {
             focusOnScanCenter()
             DispatchQueue.main.asyncAfter(deadline: .now() + (fast ? 0.05 : 0.15)) { [weak self] in
