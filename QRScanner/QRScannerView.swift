@@ -9,6 +9,7 @@ import UIKit
 import AVFoundation
 import Vision
 import CoreImage
+import ImageIO
 
 class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate, AVCapturePhotoCaptureDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
     static let torchStateDidChangeNotification = Notification.Name("QRScannerViewController.torchStateDidChange")
@@ -34,6 +35,9 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 最近一张照片的原始图（未加水印，JPEG 压缩保存）：选完入库/出库后用它重绘水印。
     /// 存 Data 而不是 UIImage，是为了避免同时常驻两张全分辨率位图（大图容易触发内存告警被系统杀掉）
     private(set) var lastProcessedJPEG: Data?
+    /// 最近一张照片的拍摄参数诊断（ISO/快门/镜头/焦距/像素），预览页显示，
+    /// 用于定位夜间模糊是焦点、快门还是镜头问题。
+    private(set) var lastCaptureDiagnostic: String = ""
     /// 用户当前想要的手电筒状态（用于停工/换镜头/拍照后把状态与 UI 对齐）
     private var desiredTorchOn = false
 
@@ -1120,6 +1124,20 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             }
             return
         }
+
+        // 拍摄参数诊断：EXIF 里的 ISO/快门/等效焦距 + 设备焦距位置/变焦/像素
+        let exif = photo.metadata[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
+        let iso = (exif[kCGImagePropertyExifISOSpeedRatings as String] as? [NSNumber])?.first?.intValue ?? Int(device?.iso ?? 0)
+        let exposure = exif[kCGImagePropertyExifExposureTime as String] as? NSNumber
+        let shutter = exposure.map { $0.doubleValue > 0 ? "1/\(Int((1 / $0.doubleValue).rounded()))s" : "-" } ?? "-"
+        let focal35 = (exif[kCGImagePropertyExifFocalLenIn35mmFilm as String] as? NSNumber)?.intValue ?? 0
+        let lensName: String
+        switch device?.deviceType {
+        case .builtInUltraWideCamera: lensName = "超广角"
+        case .builtInTelephotoCamera: lensName = "长焦"
+        default: lensName = "主摄"
+        }
+        lastCaptureDiagnostic = "诊断 ISO \(iso) · 快门 \(shutter) · \(lensName) \(focal35)mm · 变焦 \(String(format: "%.1f", absoluteZoom))x · 焦距位置 \(String(format: "%.2f", device?.lensPosition ?? 0)) · \(Int(image.size.width))×\(Int(image.size.height))"
 
         // 按“照片清晰度”档位缩放 + 锐化：保持原始宽高比，不再把画面硬拉伸成固定尺寸
         let processedImage = SettingsManager.shared.processPhoto(image)
