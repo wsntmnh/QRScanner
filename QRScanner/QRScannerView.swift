@@ -968,8 +968,10 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         focusWaitGeneration += 1
         let generation = focusWaitGeneration
         // 隔着车窗玻璃拍标签时自动对焦要找更久（反光 / 水珠会干扰），
-        // 最多等 1.5 秒，给镜头留够时间对上标签
-        let deadline = Date().addingTimeInterval(1.5)
+        // 最多等 1.5 秒，给镜头留够时间对上标签。夜里光线弱（ISO 高）时
+        // 对焦拉风箱、曝光调整都更慢，上限放宽到 2.5 秒，避免没对上焦就拍糊。
+        let isLowLight = (device?.iso ?? 0) > 800
+        let deadline = Date().addingTimeInterval(isLowLight ? 2.5 : 1.5)
         if !isManualFocus {
             focusOnScanCenter()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
@@ -1002,16 +1004,23 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
                 device.focusPointOfInterest = focusPoint
                 device.focusMode = .autoFocus
             }
+            // 测光点也对准扫码框中心：夜里背景暗、标签被手电照亮时，
+            // 按全画面测光会把标签拍过曝或快门拖太长手抖糊；对准标签测光更准。
+            if device.isExposurePointOfInterestSupported && device.isExposureModeSupported(.autoExpose) {
+                device.exposurePointOfInterest = focusPoint
+                device.exposureMode = .autoExpose
+            }
         } catch {
             dlog("拍照前对焦失败: \(error.localizedDescription)")
         }
     }
 
-    /// 等镜头停稳再拍：每 0.1 秒看一次 isAdjustingFocus，停稳或到 1 秒上限就拍。
+    /// 等镜头停稳再拍：每 0.1 秒看一次，对焦和曝光都停稳（或到上限）就拍。
+    /// 只等对焦不等曝光时，夜里曝光还没调整完就按下快门，快门拖长手抖就糊。
     /// 新的拍照请求会让旧的等待链过期（generation 对不上就直接丢弃），不会连拍两张。
     private func waitForFocusThenCapture(photoOutput: AVCapturePhotoOutput, generation: Int, deadline: Date) {
         guard generation == focusWaitGeneration else { return }
-        if let device, device.isAdjustingFocus, Date() < deadline {
+        if let device, device.isAdjustingFocus || device.isAdjustingExposure, Date() < deadline {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
                 self?.waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: deadline)
             }
@@ -1047,6 +1056,11 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             }
         }
         let settings = AVCapturePhotoSettings()
+        // 高质量优先：开启系统夜间多帧融合处理，暗光下明显更清晰；
+        // 默认均衡档夜里容易糊。处理稍慢一点，换清晰度值得。
+        if photoOutput.maxPhotoQualityPrioritization.rawValue >= AVCapturePhotoOutput.QualityPrioritization.quality.rawValue {
+            settings.photoQualityPrioritization = .quality
+        }
         // 按 4032 宽封顶的分辨率拍，再由 processPhoto 按档位缩放，缩下来反而更锐
         settings.maxPhotoDimensions = photoOutput.maxPhotoDimensions
         // 闪光灯按设置里的模式来（自动/开/关）；无闪光灯的机型/前置镜头直接赋 .auto 会抛异常，
