@@ -962,7 +962,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     // MARK: - 拍照（扫描后自动调用，生成预览图）
-    func capturePhoto(watermarkContent: String? = nil) {
+    func capturePhoto(watermarkContent: String? = nil, fast: Bool = false) {
         guard !isCapturingPhoto else { return }
         guard let photoOutput = photoOutput else {
             DispatchQueue.main.async { [weak self] in
@@ -987,10 +987,13 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         // 最多等 1.5 秒，给镜头留够时间对上标签。夜里光线弱（ISO 高）时
         // 对焦拉风箱、曝光调整都更慢，上限放宽到 2.5 秒，避免没对上焦就拍糊。
         let isLowLight = (device?.iso ?? 0) > 800
-        let deadline = Date().addingTimeInterval(isLowLight ? 2.5 : 1.5)
+        // 自动扫码拍照走快速通道：识别到码说明已经对上焦，最多等 0.8 秒，
+        // 不然从识别到快门拖几秒，用户已经移动了，照片就不是识别那一刻的
+        // （Ws 2026-12-17 反馈自动拍照反应太慢、预览不是第一次的照片）。
+        let deadline = Date().addingTimeInterval(fast ? 0.8 : (isLowLight ? 2.5 : 1.5))
         if !isManualFocus {
             focusOnScanCenter()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + (fast ? 0.05 : 0.15)) { [weak self] in
                 self?.waitForFocusThenCapture(photoOutput: photoOutput, generation: generation, deadline: deadline)
             }
         } else {
