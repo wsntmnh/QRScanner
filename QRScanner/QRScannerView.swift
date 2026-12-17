@@ -38,6 +38,9 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 最近一张照片的拍摄参数诊断（ISO/快门/镜头/焦距/像素），预览页显示，
     /// 用于定位夜间模糊是焦点、快门还是镜头问题。
     private(set) var lastCaptureDiagnostic: String = ""
+    /// 最近一张照片的原始 EXIF 元数据：保存时写回 JPEG，相册照片信息里能看到
+    /// ISO/快门/焦距（Ws 要求进照片信息，不要进水印）。
+    private(set) var lastPhotoMetadata: [String: Any] = [:]
     /// 用户当前想要的手电筒状态（用于停工/换镜头/拍照后把状态与 UI 对齐）
     private var desiredTorchOn = false
 
@@ -1137,6 +1140,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         case .builtInTelephotoCamera: lensName = "长焦"
         default: lensName = "主摄"
         }
+        lastPhotoMetadata = photo.metadata
         lastCaptureDiagnostic = "诊断 ISO \(iso) · 快门 \(shutter) · \(lensName) \(focal35)mm · 变焦 \(String(format: "%.1f", absoluteZoom))x · 焦距位置 \(String(format: "%.2f", device?.lensPosition ?? 0)) · \(Int(image.size.width))×\(Int(image.size.height))"
 
         // 按“照片清晰度”档位缩放 + 锐化：保持原始宽高比，不再把画面硬拉伸成固定尺寸
@@ -1231,17 +1235,11 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             locationText = NSAttributedString(string: truncatedAddress, attributes: locationAttributes)
         }
 
-        // 拍摄参数行（Ws 要求照片带这些信息）：ISO/快门/镜头等，字号略小
-        let diagnosticFont = UIFont.systemFont(ofSize: fontSizeSetting.contentFontSize * textScale * 0.85, weight: .medium)
-        let diagnosticText = lastCaptureDiagnostic.isEmpty ? nil
-            : NSAttributedString(string: lastCaptureDiagnostic, attributes: [.font: diagnosticFont, .foregroundColor: textColor])
-
         let maxTextWidth = size.width - 40 * layoutScale
         let timeSize = timeText.boundingRect(with: CGSize(width: maxTextWidth, height: 40 * textScale), options: .usesLineFragmentOrigin, context: nil).size
         let contentSize = contentText.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size
         let directionSize = directionText?.boundingRect(with: CGSize(width: maxTextWidth, height: 34 * textScale), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
         let locationSize = locationText?.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
-        let diagnosticSize = diagnosticText?.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
 
         let padding: CGFloat = 12 * textScale
         let interItemSpacing: CGFloat = 4 * textScale
@@ -1255,10 +1253,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         if locationText != nil {
             watermarkHeight += locationSize.height + interItemSpacing
         }
-        if diagnosticText != nil {
-            watermarkHeight += diagnosticSize.height + interItemSpacing
-        }
-        let watermarkWidth = max(timeSize.width, max(directionSize.width, max(contentSize.width, max(locationSize.width, diagnosticSize.width)))) + padding * 2
+        let watermarkWidth = max(timeSize.width, max(directionSize.width, max(contentSize.width, locationSize.width))) + padding * 2
 
         let leftMargin: CGFloat = 16 * layoutScale
         let bottomMargin: CGFloat = 30 * layoutScale
@@ -1289,11 +1284,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
         if let locationText = locationText {
             locationText.draw(at: CGPoint(x: watermarkRect.minX + padding, y: drawY))
-            drawY += locationSize.height + interItemSpacing
-        }
-
-        if let diagnosticText = diagnosticText {
-            diagnosticText.draw(at: CGPoint(x: watermarkRect.minX + padding, y: drawY))
         }
 
         return UIGraphicsGetImageFromCurrentImageContext() ?? image
