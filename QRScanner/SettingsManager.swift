@@ -28,7 +28,6 @@ class SettingsManager: ObservableObject {
     private let scanGlassTransparencyKey = "scan_glass_transparency"
     private let flashModeKey = "flash_mode"
     private let manualPhotoVINKey = "manual_photo_vin_enabled"
-    private let autoPhotoWaitKey = "auto_photo_wait_seconds"
     
     // MARK: 水印文字颜色选项
     enum WatermarkColor: String, CaseIterable, Identifiable {
@@ -206,14 +205,6 @@ class SettingsManager: ObservableObject {
         }
     }
 
-    /// 自动扫码拍照等待时间（秒）：识别后等对焦/曝光停稳的最长等待，
-    /// 0 = 立刻拍，越大越稳但越慢。Ws 2026-12-17 要求可调，自己试哪个时间好。
-    @Published var autoPhotoWait: Double {
-        didSet {
-            UserDefaults.standard.set(autoPhotoWait, forKey: autoPhotoWaitKey)
-        }
-    }
-
     /// 手动拍照：开 = 从剪贴板取车架号，确认后水印里带上；关 = 直接拍照，不读剪贴板
     @Published var manualPhotoVIN: Bool {
         didSet {
@@ -279,7 +270,7 @@ class SettingsManager: ObservableObject {
         [autoSavePhotoKey, photoQualityKey, watermarkFontSizeKey,
          showLocationInWatermarkKey, customLocationTextKey, watermarkColorKey, watermarkFontScaleKey,
          watermarkCustomColorKey, recognizeAnyCodeKey, scanGlassTransparencyKey, flashModeKey,
-         manualPhotoVINKey, autoPhotoWaitKey]
+         manualPhotoVINKey]
     }
 
     /// 导出成「类型前缀 + 值」的字符串字典，方便塞进 JSON 快照
@@ -337,7 +328,6 @@ class SettingsManager: ObservableObject {
         let defaults = UserDefaults.standard
         autoSavePhoto = defaults.bool(forKey: autoSavePhotoKey)
         manualPhotoVIN = defaults.object(forKey: manualPhotoVINKey) as? Bool ?? true
-        autoPhotoWait = min(max(defaults.object(forKey: autoPhotoWaitKey) as? Double ?? 0.8, 0), 2.5)
         recognizeAnyCode = defaults.object(forKey: recognizeAnyCodeKey) as? Bool ?? true
         scanGlassTransparency = min(max(defaults.object(forKey: scanGlassTransparencyKey) as? Double ?? 0.4, 0), 1)
         showLocationInWatermark = defaults.object(forKey: showLocationInWatermarkKey) as? Bool ?? false
@@ -398,7 +388,6 @@ class SettingsManager: ObservableObject {
     private init() {
         self.autoSavePhoto = UserDefaults.standard.bool(forKey: autoSavePhotoKey)
         self.manualPhotoVIN = UserDefaults.standard.object(forKey: manualPhotoVINKey) as? Bool ?? true
-        self.autoPhotoWait = min(max(UserDefaults.standard.object(forKey: autoPhotoWaitKey) as? Double ?? 0.8, 0), 2.5)
         self.recognizeAnyCode = UserDefaults.standard.object(forKey: recognizeAnyCodeKey) as? Bool ?? true
         self.scanGlassTransparency = UserDefaults.standard.object(forKey: scanGlassTransparencyKey) as? Double ?? 0.4
         
