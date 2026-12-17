@@ -1615,6 +1615,15 @@ struct SettingsView: View {
             Toggle(isOn: $settings.manualPhotoVIN) {
                 row("拍照添加车架号", "从剪贴板取车架号，确认后加进水印")
             }
+            VStack(alignment: .leading, spacing: 4) {
+                row("自动拍照等待", "识别后等对焦停稳再拍，0 秒最快，时间越长越稳")
+                HStack {
+                    Slider(value: $settings.autoPhotoWait, in: 0...2.5, step: 0.1)
+                    Text(String(format: "%.1f 秒", settings.autoPhotoWait))
+                        .font(.subheadline.monospacedDigit())
+                        .frame(width: 56, alignment: .trailing)
+                }
+            }
         } header: {
             Text("拍照设置")
         }
