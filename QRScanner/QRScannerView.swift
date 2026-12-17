@@ -772,7 +772,20 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         var best: (vin: String, score: Int)?
         for orientation in orientations {
             if let fast = runVINOCR(on: scanImage, orientation: orientation, level: .fast) {
-                if fast.score >= 16 { return fast }
+                if fast.score >= 16 {
+                    // 校验位对得上也可能是认错两位互相抵消（2026-12-17 实测：
+                    // 标签 LSJEM4095TK077874 被 fast 读成 LSJEM4096TK0T1874，
+                    // 校验位居然也对）。高分结果必须再用 accurate 同方向复核：
+                    // 复核读到不同的号就以复核为准（复核分不够高则继续走下面
+                    // 的 accurate 全方向流程），读不到才用 fast 的结果。
+                    if let verify = runVINOCR(on: scanImage, orientation: orientation, level: .accurate) {
+                        if verify.vin == fast.vin { return fast }
+                        if verify.score >= 16 { return verify }
+                        if best == nil || verify.score > best!.score { best = verify }
+                    } else {
+                        return fast
+                    }
+                }
                 if best == nil || fast.score > best!.score { best = fast }
             }
         }
@@ -828,16 +841,17 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         scanLock.unlock()
         if holding || busy || cooling { return }
 
-        // 校验位对得上（score ≥ 16）直接出结果；对不上则要求连续两次读到同一个号
-        if match.score < 16 {
-            if pendingVIN == match.vin {
-                pendingVINCount += 1
-            } else {
-                pendingVIN = match.vin
-                pendingVINCount = 1
-            }
-            guard pendingVINCount >= 2 else { return }
+        // OCR 通道一律要求连续两帧读到同一个号才出结果（条码通道不受影响，
+        // 仍是即时出结果）。原来校验位对得上就单帧放行，但认错两位时校验位
+        // 可能互相抵消仍然对得上（2026-12-17 标签误读实测），单帧不可靠。
+        // 两帧确认也给条码通道留出抢先解码的机会：有条码时以条码为准。
+        if pendingVIN == match.vin {
+            pendingVINCount += 1
+        } else {
+            pendingVIN = match.vin
+            pendingVINCount = 1
         }
+        guard pendingVINCount >= 2 else { return }
 
         scanLock.lock()
         guard !hasScanned else {
