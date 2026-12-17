@@ -7,6 +7,7 @@
 
 import SwiftUI
 import Photos
+import ImageIO
 import Vision
 import MapKit
 import Combine
@@ -1126,6 +1127,33 @@ struct ContentView: View {
         savePreviewPhoto(image: image)
     }
 
+    /// 生成带 EXIF 的 JPEG：保留相机原始元数据（ISO/快门/焦距/镜头），
+    /// 像素尺寸按处理后图片更新，诊断串写进 EXIF UserComment。
+    private func jpegDataWithEXIF(image: UIImage, quality: CGFloat, metadata: [String: Any], diagnostic: String) -> Data? {
+        guard let cgImage = image.cgImage else {
+            return image.jpegData(compressionQuality: quality)
+        }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else {
+            return image.jpegData(compressionQuality: quality)
+        }
+        var properties = metadata
+        properties[kCGImageDestinationLossyCompressionQuality as String] = quality
+        properties[kCGImagePropertyOrientation as String] = 1
+        var exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
+        exif[kCGImagePropertyExifPixelXDimension as String] = cgImage.width
+        exif[kCGImagePropertyExifPixelYDimension as String] = cgImage.height
+        if !diagnostic.isEmpty {
+            exif[kCGImagePropertyExifUserComment as String] = diagnostic
+        }
+        properties[kCGImagePropertyExifDictionary as String] = exif
+        CGImageDestinationAddImage(destination, cgImage, properties as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else {
+            return image.jpegData(compressionQuality: quality)
+        }
+        return data as Data
+    }
+
     // MARK: - 保存预览照片
     private func savePreviewPhoto(image: UIImage) {
         isSavingPhoto = true
@@ -1141,7 +1169,11 @@ struct ContentView: View {
 
                 // 按“照片清晰度”档位对应的 JPEG 质量写文件后再入库，
                 // 这样档位不仅影响分辨率，也真正控制了最终文件的体积（原先直接写 UIImage，质量参数被忽略）
-                let jpegData = image.jpegData(compressionQuality: SettingsManager.shared.photoQuality.jpegQuality)
+                // 同时把拍摄 EXIF（ISO/快门/焦距等）写回文件，相册照片信息里能看到，不进水印
+                let jpegData = jpegDataWithEXIF(image: image,
+                                                quality: SettingsManager.shared.photoQuality.jpegQuality,
+                                                metadata: scannerController?.lastPhotoMetadata ?? [:],
+                                                diagnostic: scannerController?.lastCaptureDiagnostic ?? "")
                 var tempURL: URL?
                 if let data = jpegData {
                     let url = FileManager.default.temporaryDirectory
