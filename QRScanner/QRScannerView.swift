@@ -41,6 +41,9 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 最近一张照片的原始 EXIF 元数据：保存时写回 JPEG，相册照片信息里能看到
     /// ISO/快门/焦距（Ws 要求进照片信息，不要进水印）。
     private(set) var lastPhotoMetadata: [String: Any] = [:]
+    /// 拍照进行中标记：防重入，第一张没处理完时新的拍照请求直接忽略，
+    /// 避免连拍两张、后拍的顶掉预览。
+    private var isCapturingPhoto = false
     /// 用户当前想要的手电筒状态（用于停工/换镜头/拍照后把状态与 UI 对齐）
     private var desiredTorchOn = false
 
@@ -213,9 +216,9 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        scanLock.lock()
-        hasScanned = false
-        scanLock.unlock()
+        // 不要在这里解锁识别：拍照后弹方向选择/提示框都会让页面重新出现，
+        // 无条件清 hasScanned 会让同一个码再触发一次、连拍两张，后拍的顶掉预览
+        // （Ws 2026-12-17 反馈两声快门）。解锁只走 resetScan() 显式调用。
         pendingVIN = nil
         pendingVINCount = 0
         sessionQueue.async { [weak self] in
@@ -960,6 +963,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
     // MARK: - 拍照（扫描后自动调用，生成预览图）
     func capturePhoto(watermarkContent: String? = nil) {
+        guard !isCapturingPhoto else { return }
         guard let photoOutput = photoOutput else {
             DispatchQueue.main.async { [weak self] in
                 self?.onPhotoCaptureFailed?("相机尚未就绪，请稍后重试")
@@ -969,6 +973,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
         // 不手动播快门声：系统拍照本身会响一声，手动再播就是两声
 
+        isCapturingPhoto = true
         self.pendingWatermarkContent = watermarkContent
 
         // 识别到车架号那一刻镜头往往还在追焦（连续自动对焦 + 手刚举稳），
@@ -1108,6 +1113,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
     // MARK: - AVCapturePhotoCaptureDelegate
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
+        isCapturingPhoto = false
         // 照片已拍完，对焦回到连续自动对焦，下一辆车换距离也能对上
         // （手动对焦模式下 applyFocusMode 会保持用户锁定的焦距，不会改动）
         defer {
