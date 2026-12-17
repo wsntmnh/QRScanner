@@ -205,6 +205,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         scanLock.lock()
         hasScanned = false
         scanLock.unlock()
+        pendingVIN = nil
+        pendingVINCount = 0
         sessionQueue.async { [weak self] in
             guard let self, let session = self.captureSession else { return }
             if !session.isRunning {
@@ -239,6 +241,10 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         scanLock.lock()
         hasScanned = false
         scanLock.unlock()
+        // 清掉 OCR 两帧确认的残留：不清的话上一辆车读到的第一帧会算进
+        // 下一次扫描，两帧确认就退化成单帧放行
+        pendingVIN = nil
+        pendingVINCount = 0
         // 兜底：不管上一次拍照的对焦有没有恢复，这里都回到连续自动对焦，
         // 否则单次对焦 / 锁定一旦残留，下一辆车再怎么对都不会动，看起来就是“自动对焦坏了”
         if let device = device {
