@@ -1096,8 +1096,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         case .auto:
             // 夜里自动补光：ISO 高说明光线弱，自动档常因屏幕/灯光亮误判不闪，
             // 快门拖到 1/50 手抖糊（Ws 2026-12-17 诊断 ISO500 1/50s）。
-            // ISO>400 时强制闪光冻结画面；用户手动关闪光灯时不干预。
-            desiredFlash = (device?.iso ?? 0) > 400 ? .on : .auto
+            // ISO>200 时强制闪光冻结画面；用户手动关闪光灯时不干预。
+            desiredFlash = (device?.iso ?? 0) > 200 ? .on : .auto
         case .on: desiredFlash = .on
         case .off: desiredFlash = .off
         }
