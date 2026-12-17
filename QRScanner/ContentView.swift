@@ -1004,7 +1004,7 @@ struct ContentView: View {
             // 照片拍完后再弹入库/出库选择（见 handlePhotoCaptured）
             pendingDirectionRecordID = recordID
             pendingDirectionText = result
-            scannerController?.capturePhoto(watermarkContent: result, fast: true)
+            scannerController?.capturePhoto(watermarkContent: result)
         } else {
             withAnimation {
                 showSuccess = true
@@ -1014,7 +1014,7 @@ struct ContentView: View {
             pendingDirectionText = result
             captureForThumbOnly = true
             withAnimation { showDirectionPicker = true }
-            scannerController?.capturePhoto(watermarkContent: result, fast: true)
+            scannerController?.capturePhoto(watermarkContent: result)
             // 只收起成功提示；方向没选完之前不要放开识别，否则弹层后面还能再扫一单、把待确认记录顶掉
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 withAnimation {
@@ -1614,15 +1614,6 @@ struct SettingsView: View {
             }
             Toggle(isOn: $settings.manualPhotoVIN) {
                 row("拍照添加车架号", "从剪贴板取车架号，确认后加进水印")
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                row("自动拍照等待", "识别后等对焦停稳再拍，0 秒最快，时间越长越稳")
-                HStack {
-                    Slider(value: $settings.autoPhotoWait, in: 0...2.5, step: 0.1)
-                    Text(String(format: "%.1f 秒", settings.autoPhotoWait))
-                        .font(.subheadline.monospacedDigit())
-                        .frame(width: 56, alignment: .trailing)
-                }
             }
         } header: {
             Text("拍照设置")
