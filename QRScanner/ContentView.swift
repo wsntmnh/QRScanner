@@ -41,7 +41,6 @@ struct ContentView: View {
     @State private var showFullPhoto = false
     @State private var fullPhotoImage: UIImage?
     @State private var showPreview = false
-    @State private var captureDiagnostic: String = ""
     @State private var isSavingPhoto = false
     // 手动拍照：剪贴板车架号确认（确认后水印里带车架号）
     @State private var showManualVINConfirm = false
@@ -516,7 +515,7 @@ struct ContentView: View {
             if showPreview, let image = previewImage {
                 PhotoPreviewView(
                     image: image,
-                    content: captureDiagnostic.isEmpty ? successMessage : captureDiagnostic,
+                    content: successMessage,
                     isSaving: isSavingPhoto,
                     onSave: { confirmSavePreviewPhoto(image: image) },
                     onCancel: { dismissPreview() }
@@ -1048,7 +1047,6 @@ struct ContentView: View {
     // MARK: - 照片拍摄完成，显示预览
     private func handlePhotoCaptured(image: UIImage) {
         scanThumb = image
-        captureDiagnostic = scannerController?.lastCaptureDiagnostic ?? ""
         pendingRawPhoto = scannerController?.lastProcessedJPEG
         // 只为展示拍的一张：不弹预览
         if captureForThumbOnly {
