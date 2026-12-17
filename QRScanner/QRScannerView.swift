@@ -1086,9 +1086,13 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         settings.maxPhotoDimensions = photoOutput.maxPhotoDimensions
         // 闪光灯按设置里的模式来（自动/开/关）；无闪光灯的机型/前置镜头直接赋 .auto 会抛异常，
         // 必须先判断能力，不支持的档位就不设（保持系统默认）
-        let desiredFlash: AVCaptureDevice.FlashMode
+        var desiredFlash: AVCaptureDevice.FlashMode
         switch SettingsManager.shared.flashMode {
-        case .auto: desiredFlash = .auto
+        case .auto:
+            // 夜里自动补光：ISO 高说明光线弱，自动档常因屏幕/灯光亮误判不闪，
+            // 快门拖到 1/50 手抖糊（Ws 2026-12-17 诊断 ISO500 1/50s）。
+            // ISO>400 时强制闪光冻结画面；用户手动关闪光灯时不干预。
+            desiredFlash = (device?.iso ?? 0) > 400 ? .on : .auto
         case .on: desiredFlash = .on
         case .off: desiredFlash = .off
         }
