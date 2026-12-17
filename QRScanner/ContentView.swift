@@ -876,6 +876,8 @@ struct ContentView: View {
 
     // MARK: - 扫描结果处理
     private func handleScanResult(result: String, symbology: String, source: ScanRecord.ScanSource = .camera) {
+        // 上一单还没选完方向/看完预览时，新的扫描直接忽略，防止连拍顶掉预览
+        if source == .camera, pendingDirectionRecordID != nil { return }
         scanThumb = nil
         // 只有车架号 OCR 通道才在整段文字里找 17 位 VIN；普通二维码/条码
         // （如 URL、商品码）里也可能恰好有 17 个字母数字，直接用 vinInText
