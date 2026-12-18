@@ -617,17 +617,15 @@ struct ContentView: View {
                     isTorchOn = isOn
                 }
             }
-            // 若开启位置水印，进入应用即开始定位，保证扫码拍照时地址已就绪
-            if settings.showLocationInWatermark {
-                LocationManager.shared.startUpdating()
-            }
+            // 进入应用即开始定位：水印位置和照片 GPS 信息都要用，
+            // 只看水印开关的话，关着水印位置时照片就写不进定位（2.10.15 的漏洞）
+            LocationManager.shared.startUpdating()
             scheduleBootCheck()
         }
         .onChange(of: settings.showLocationInWatermark) { _, isOn in
+            // 关水印位置也不能停定位，照片 GPS 信息还要用
             if isOn {
                 LocationManager.shared.startUpdating()
-            } else {
-                LocationManager.shared.stopUpdating()
             }
         }
         .onChange(of: settings.photoQuality) { _, _ in
@@ -1148,17 +1146,28 @@ struct ContentView: View {
         }
         properties[kCGImagePropertyExifDictionary as String] = exif
         // GPS 定位写进照片信息：相册上滑能看到位置/地图（Ws 2026-12-18 要求）
-        if let coordinate = LocationManager.shared.currentCoordinate {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
-            formatter.timeZone = TimeZone(secondsFromGMT: 0)
-            formatter.locale = Locale(identifier: "en_US_POSIX")
+        // 坐标超过 10 分钟不用：宁可这张没定位，也不能把旧地点的坐标写进去；
+        // 同时重新定位，下一张就有新鲜坐标
+        let coordinateAge = LocationManager.shared.currentCoordinateDate.map { Date().timeIntervalSince($0) } ?? .infinity
+        if coordinateAge > 600 {
+            LocationManager.shared.startUpdating()
+        }
+        if let coordinate = LocationManager.shared.currentCoordinate, coordinateAge <= 600 {
+            let timeFormatter = DateFormatter()
+            timeFormatter.dateFormat = "HH:mm:ss"
+            timeFormatter.timeZone = TimeZone(secondsFromGMT: 0)
+            timeFormatter.locale = Locale(identifier: "en_US_POSIX")
+            let dateFormatter = DateFormatter()
+            dateFormatter.dateFormat = "yyyy:MM:dd"
+            dateFormatter.timeZone = TimeZone(secondsFromGMT: 0)
+            dateFormatter.locale = Locale(identifier: "en_US_POSIX")
             properties[kCGImagePropertyGPSDictionary as String] = [
                 kCGImagePropertyGPSLatitude as String: abs(coordinate.latitude),
                 kCGImagePropertyGPSLatitudeRef as String: coordinate.latitude >= 0 ? "N" : "S",
                 kCGImagePropertyGPSLongitude as String: abs(coordinate.longitude),
                 kCGImagePropertyGPSLongitudeRef as String: coordinate.longitude >= 0 ? "E" : "W",
-                kCGImagePropertyGPSTimeStamp as String: formatter.string(from: Date())
+                kCGImagePropertyGPSTimeStamp as String: timeFormatter.string(from: Date()),
+                kCGImagePropertyGPSDateStamp as String: dateFormatter.string(from: Date())
             ]
         }
         CGImageDestinationAddImage(destination, cgImage, properties as CFDictionary)
