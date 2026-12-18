@@ -1147,6 +1147,20 @@ struct ContentView: View {
             exif[kCGImagePropertyExifUserComment as String] = diagnostic
         }
         properties[kCGImagePropertyExifDictionary as String] = exif
+        // GPS 定位写进照片信息：相册上滑能看到位置/地图（Ws 2026-12-18 要求）
+        if let coordinate = LocationManager.shared.currentCoordinate {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            properties[kCGImagePropertyGPSDictionary as String] = [
+                kCGImagePropertyGPSLatitude as String: abs(coordinate.latitude),
+                kCGImagePropertyGPSLatitudeRef as String: coordinate.latitude >= 0 ? "N" : "S",
+                kCGImagePropertyGPSLongitude as String: abs(coordinate.longitude),
+                kCGImagePropertyGPSLongitudeRef as String: coordinate.longitude >= 0 ? "E" : "W",
+                kCGImagePropertyGPSTimeStamp as String: formatter.string(from: Date())
+            ]
+        }
         CGImageDestinationAddImage(destination, cgImage, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else {
             return image.jpegData(compressionQuality: quality)
