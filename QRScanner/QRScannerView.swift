@@ -44,6 +44,10 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 拍照进行中标记：防重入，第一张没处理完时新的拍照请求直接忽略，
     /// 避免连拍两张、后拍的顶掉预览。
     private var isCapturingPhoto = false
+    /// 用户最近点按对焦的位置（设备坐标）和时间：5 秒内拍照用这个点，
+    /// 不被扫码框中心覆盖（Ws 2026-12-18 选加回这一条）
+    private var lastTapFocusPoint: CGPoint?
+    private var lastTapFocusTime: Date?
     /// 用户当前想要的手电筒状态（用于停工/换镜头/拍照后把状态与 UI 对齐）
     private var desiredTorchOn = false
 
@@ -996,6 +1000,11 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 等 isAdjustingFocus 停稳也未必是对在车架号上。手动对焦模式下不改动（用户已锁焦）。
     private func focusOnScanCenter() {
         guard !isManualFocus, let device = device, let previewLayer = previewLayer else { return }
+        if let tapPoint = lastTapFocusPoint, let tapTime = lastTapFocusTime,
+           Date().timeIntervalSince(tapTime) < 5 {
+            applyFocusAndExposure(device: device, point: tapPoint)
+            return
+        }
         let center: CGPoint
         if let rect = scanRegionInView, !rect.isEmpty {
             center = CGPoint(x: rect.midX, y: rect.midY)
@@ -1064,6 +1073,10 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             }
         }
         let settings = AVCapturePhotoSettings()
+        // 高质量优先：开启系统夜间多帧融合（Ws 2026-12-18 选加回这一条）
+        if photoOutput.maxPhotoQualityPrioritization.rawValue >= AVCapturePhotoOutput.QualityPrioritization.quality.rawValue {
+            settings.photoQualityPrioritization = .quality
+        }
         // 按 4032 宽封顶的分辨率拍，再由 processPhoto 按档位缩放，缩下来反而更锐
         settings.maxPhotoDimensions = photoOutput.maxPhotoDimensions
         // 闪光灯按设置里的模式来（自动/开/关）；无闪光灯的机型/前置镜头直接赋 .auto 会抛异常，
@@ -1411,6 +1424,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             x: min(max(converted.x, 0.05), 0.95),
             y: min(max(converted.y, 0.05), 0.95)
         )
+        lastTapFocusPoint = focusPoint
+        lastTapFocusTime = Date()
 
         do {
             try device.lockForConfiguration()
