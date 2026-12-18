@@ -26,6 +26,8 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var currentAccuracy: CLLocationAccuracy?
     /// 最近一次够准的 fix 的坐标（误差 ≤100 米才更新），地点搜索以它为中心
     @Published private(set) var currentCoordinate: CLLocationCoordinate2D?
+    /// currentCoordinate 是什么时候定位到的；写照片 GPS 前查新鲜度，太旧宁可不写也不能写错地点
+    private(set) var currentCoordinateDate: Date?
     /// 当前市区，如“南京市江宁区”（取自最近一次反解析的地标）
     @Published private(set) var currentArea: String?
 
@@ -100,6 +102,14 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
+    /// 拿到好 fix 后暂停硬件省电，但保留 wantsUpdates：切回前台时自动重新定位，
+    /// 免得隔了很久在另一个地点拍照还用旧坐标
+    private func pauseUpdates() {
+        updateStopTimer?.invalidate()
+        updateStopTimer = nil
+        manager.stopUpdatingLocation()
+    }
+
     func stopUpdating() {
         wantsUpdates = false
         updateStopTimer?.invalidate()
@@ -130,19 +140,25 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         // 只要新鲜、有效的 fix：缓存的旧位置（10 秒以上）和无效误差直接丢掉
         let age = -location.timestamp.timeIntervalSinceNow
         guard age <= 10, location.horizontalAccuracy >= 0 else { return }
-        // 只保留最准的一次；更差的 fix 不处理
-        if let best = bestLocation, location.horizontalAccuracy >= best.horizontalAccuracy { return }
-        bestLocation = location
-        currentAccuracy = location.horizontalAccuracy
+        // 照片 GPS 要的是“现在在哪”：只要新鲜且误差 ≤100 米就更新坐标，
+        // 不能只认历史最准的一次——换了地点后新 fix 精度差不多会被旧坐标挡住，照片会写错位置
         if location.horizontalAccuracy <= 100 {
             currentCoordinate = location.coordinate
+            currentCoordinateDate = location.timestamp
         }
+        // 反解析地址仍只保留最准的一次；更差的 fix 不重复解析
+        if let best = bestLocation, location.horizontalAccuracy >= best.horizontalAccuracy {
+            if location.horizontalAccuracy <= 10 { pauseUpdates() }
+            return
+        }
+        bestLocation = location
+        currentAccuracy = location.horizontalAccuracy
 
         // 够准（≤10 米）就停：水印只要一个好 fix，没必要让 GPS 一直开着耗电；
         // 下面这行 fix 仍会正常反解析（反解析和定位硬件无关）。
         // 再定位的触发：回到扫码界面、点「刷新」、重开水印开关，都会调 startUpdating() 重开
         if location.horizontalAccuracy <= 10 {
-            stopUpdating()
+            pauseUpdates()
         }
 
         // 误差大于 100 米的 fix 不值得反解析（基站/粗定位），等更准的
