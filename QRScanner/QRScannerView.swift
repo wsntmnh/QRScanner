@@ -11,6 +11,58 @@ import Vision
 import CoreImage
 import ImageIO
 
+/// 手机型号：utsname 机器标识（如 iPhone17,2）映射为可读名，水印里显示一行；
+/// 未收录的新机型回退显示标识本身，不会空白
+enum DeviceModel {
+    static let displayName: String = {
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        let identifier = withUnsafePointer(to: &systemInfo.machine) {
+            $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
+        }
+        return names[identifier] ?? identifier
+    }()
+
+    private static let names: [String: String] = [
+        "iPhone10,3": "iPhone X", "iPhone10,6": "iPhone X",
+        "iPhone11,2": "iPhone XS", "iPhone11,4": "iPhone XS Max", "iPhone11,6": "iPhone XS Max",
+        "iPhone11,8": "iPhone XR",
+        "iPhone12,1": "iPhone 11", "iPhone12,3": "iPhone 11 Pro", "iPhone12,5": "iPhone 11 Pro Max",
+        "iPhone12,8": "iPhone SE (2nd generation)",
+        "iPhone13,1": "iPhone 12 mini", "iPhone13,2": "iPhone 12",
+        "iPhone13,3": "iPhone 12 Pro", "iPhone13,4": "iPhone 12 Pro Max",
+        "iPhone14,2": "iPhone 13 Pro", "iPhone14,3": "iPhone 13 Pro Max",
+        "iPhone14,4": "iPhone 13 mini", "iPhone14,5": "iPhone 13",
+        "iPhone14,6": "iPhone SE (3rd generation)",
+        "iPhone14,7": "iPhone 14", "iPhone14,8": "iPhone 14 Plus",
+        "iPhone15,2": "iPhone 14 Pro", "iPhone15,3": "iPhone 14 Pro Max",
+        "iPhone15,4": "iPhone 15", "iPhone15,5": "iPhone 15 Plus",
+        "iPhone16,1": "iPhone 15 Pro", "iPhone16,2": "iPhone 15 Pro Max",
+        "iPhone17,1": "iPhone 16 Pro", "iPhone17,2": "iPhone 16 Pro Max",
+        "iPhone17,3": "iPhone 16", "iPhone17,4": "iPhone 16 Plus",
+        "iPhone17,5": "iPhone 16e",
+        "iPhone18,1": "iPhone 17 Pro", "iPhone18,2": "iPhone 17 Pro Max",
+        "iPhone18,3": "iPhone 17", "iPhone18,4": "iPhone Air",
+        "iPad13,4": "iPad Pro 11-inch (3rd generation)", "iPad13,5": "iPad Pro 11-inch (3rd generation)",
+        "iPad13,6": "iPad Pro 11-inch (3rd generation)", "iPad13,7": "iPad Pro 11-inch (3rd generation)",
+        "iPad13,8": "iPad Pro 12.9-inch (5th generation)", "iPad13,9": "iPad Pro 12.9-inch (5th generation)",
+        "iPad13,10": "iPad Pro 12.9-inch (5th generation)", "iPad13,11": "iPad Pro 12.9-inch (5th generation)",
+        "iPad14,3": "iPad Pro 11-inch (4th generation)", "iPad14,4": "iPad Pro 11-inch (4th generation)",
+        "iPad14,5": "iPad Pro 12.9-inch (6th generation)", "iPad14,6": "iPad Pro 12.9-inch (6th generation)",
+        "iPad16,3": "iPad Pro 11-inch (M4)", "iPad16,4": "iPad Pro 11-inch (M4)",
+        "iPad16,5": "iPad Pro 13-inch (M4)", "iPad16,6": "iPad Pro 13-inch (M4)",
+        "iPad14,1": "iPad mini (6th generation)", "iPad14,2": "iPad mini (6th generation)",
+        "iPad16,1": "iPad mini (A17 Pro)", "iPad16,2": "iPad mini (A17 Pro)",
+        "iPad13,16": "iPad Air (5th generation)", "iPad13,17": "iPad Air (5th generation)",
+        "iPad14,8": "iPad Air 11-inch (M2)", "iPad14,9": "iPad Air 11-inch (M2)",
+        "iPad14,10": "iPad Air 13-inch (M2)", "iPad14,11": "iPad Air 13-inch (M2)",
+        "iPad15,3": "iPad Air 11-inch (M3)", "iPad15,4": "iPad Air 11-inch (M3)",
+        "iPad15,5": "iPad Air 13-inch (M3)", "iPad15,6": "iPad Air 13-inch (M3)",
+        "iPad13,18": "iPad (10th generation)", "iPad13,19": "iPad (10th generation)",
+        "iPad15,7": "iPad (A16)", "iPad15,8": "iPad (A16)"
+    ]
+}
+
 class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate, AVCapturePhotoCaptureDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
     static let torchStateDidChangeNotification = Notification.Name("QRScannerViewController.torchStateDidChange")
     var onScan: ((String, String) -> Void)?
@@ -1231,11 +1283,15 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             locationText = NSAttributedString(string: truncatedAddress, attributes: locationAttributes)
         }
 
+        // 手机型号行（Ws 要求进水印）：与内容行同字号、同色
+        let deviceText = NSAttributedString(string: DeviceModel.displayName, attributes: contentAttributes)
+
         let maxTextWidth = size.width - 40 * layoutScale
         let timeSize = timeText.boundingRect(with: CGSize(width: maxTextWidth, height: 40 * textScale), options: .usesLineFragmentOrigin, context: nil).size
         let contentSize = contentText.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size
         let directionSize = directionText?.boundingRect(with: CGSize(width: maxTextWidth, height: 34 * textScale), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
         let locationSize = locationText?.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
+        let deviceSize = deviceText.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size
 
         let padding: CGFloat = 12 * textScale
         let interItemSpacing: CGFloat = 4 * textScale
@@ -1249,7 +1305,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         if locationText != nil {
             watermarkHeight += locationSize.height + interItemSpacing
         }
-        let watermarkWidth = max(timeSize.width, max(directionSize.width, max(contentSize.width, locationSize.width))) + padding * 2
+        watermarkHeight += deviceSize.height + interItemSpacing
+        let watermarkWidth = max(timeSize.width, max(directionSize.width, max(contentSize.width, max(locationSize.width, deviceSize.width)))) + padding * 2
 
         let leftMargin: CGFloat = 16 * layoutScale
         let bottomMargin: CGFloat = 30 * layoutScale
@@ -1280,7 +1337,10 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
         if let locationText = locationText {
             locationText.draw(at: CGPoint(x: watermarkRect.minX + padding, y: drawY))
+            drawY += locationSize.height + interItemSpacing
         }
+
+        deviceText.draw(at: CGPoint(x: watermarkRect.minX + padding, y: drawY))
 
         return UIGraphicsGetImageFromCurrentImageContext() ?? image
     }
