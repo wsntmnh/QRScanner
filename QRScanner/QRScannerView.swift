@@ -1283,7 +1283,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             locationText = NSAttributedString(string: truncatedAddress, attributes: locationAttributes)
         }
 
-        // 手机型号行（Ws 要求进水印）：与内容行同字号、同色
+        // 手机型号（Ws 要求进水印，右下角单独显示）：与内容行同字号、同色
         let deviceText = NSAttributedString(string: DeviceModel.displayName, attributes: contentAttributes)
 
         let maxTextWidth = size.width - 40 * layoutScale
@@ -1293,7 +1293,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         let locationSize = locationText?.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
         let deviceSize = deviceText.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size
 
-        // 手写签名图（设置 → 水印 → 手写签名）：型号行下方，高度约两个内容行，
+        // 手写签名图（设置 → 水印 → 手写签名）：右下角型号下方，高度约两个内容行，
         // 按水印文字颜色染色（存的是透明底黑色笔画，取 alpha 做模板）
         var signatureImage: UIImage? = nil
         var signatureSize: CGSize = .zero
@@ -1318,11 +1318,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         if locationText != nil {
             watermarkHeight += locationSize.height + interItemSpacing
         }
-        watermarkHeight += deviceSize.height + interItemSpacing
-        if signatureImage != nil {
-            watermarkHeight += signatureSize.height + interItemSpacing
-        }
-        let watermarkWidth = max(timeSize.width, max(directionSize.width, max(contentSize.width, max(locationSize.width, max(deviceSize.width, signatureSize.width))))) + padding * 2
+        let watermarkWidth = max(timeSize.width, max(directionSize.width, max(contentSize.width, locationSize.width))) + padding * 2
 
         let leftMargin: CGFloat = 16 * layoutScale
         let bottomMargin: CGFloat = 30 * layoutScale
@@ -1356,11 +1352,26 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             drawY += locationSize.height + interItemSpacing
         }
 
-        deviceText.draw(at: CGPoint(x: watermarkRect.minX + padding, y: drawY))
-        drawY += deviceSize.height + interItemSpacing
+        // 手机型号 + 手写签名：照片右下角单独显示（Ws 要求），与主水印同风格半透明底框，右对齐
+        let cornerContentWidth = max(deviceSize.width, signatureSize.width)
+        var cornerHeight = deviceSize.height + padding * 2
+        if signatureImage != nil {
+            cornerHeight += signatureSize.height + interItemSpacing
+        }
+        let cornerWidth = cornerContentWidth + padding * 2
+        let cornerRect = CGRect(x: size.width - cornerWidth - leftMargin,
+                                y: size.height - cornerHeight - bottomMargin,
+                                width: cornerWidth, height: cornerHeight)
+        context.setFillColor(UIColor.black.withAlphaComponent(0.45).cgColor)
+        let cornerPath = UIBezierPath(roundedRect: cornerRect, cornerRadius: 10 * textScale)
+        context.addPath(cornerPath.cgPath)
+        context.fillPath()
 
+        var cornerY = cornerRect.minY + padding
+        deviceText.draw(at: CGPoint(x: cornerRect.maxX - padding - deviceSize.width, y: cornerY))
+        cornerY += deviceSize.height + interItemSpacing
         if let signatureImage = signatureImage {
-            signatureImage.draw(in: CGRect(x: watermarkRect.minX + padding, y: drawY,
+            signatureImage.draw(in: CGRect(x: cornerRect.maxX - padding - signatureSize.width, y: cornerY,
                                            width: signatureSize.width, height: signatureSize.height))
         }
 
