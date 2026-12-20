@@ -1293,6 +1293,19 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         let locationSize = locationText?.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
         let deviceSize = deviceText.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size
 
+        // 手写签名图（设置 → 水印 → 手写签名）：型号行下方，高度约两个内容行，
+        // 按水印文字颜色染色（存的是透明底黑色笔画，取 alpha 做模板）
+        var signatureImage: UIImage? = nil
+        var signatureSize: CGSize = .zero
+        if let rawSignature = SettingsManager.shared.watermarkSignatureImage,
+           rawSignature.size.width > 0, rawSignature.size.height > 0 {
+            let targetHeight = fontSizeSetting.contentFontSize * textScale * 2.2
+            let aspect = rawSignature.size.width / rawSignature.size.height
+            let targetWidth = min(targetHeight * aspect, maxTextWidth)
+            signatureSize = CGSize(width: targetWidth, height: targetWidth / aspect)
+            signatureImage = Self.tinted(rawSignature, color: textColor)
+        }
+
         let padding: CGFloat = 12 * textScale
         let interItemSpacing: CGFloat = 4 * textScale
         var watermarkHeight = timeSize.height + padding * 2
@@ -1306,7 +1319,10 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             watermarkHeight += locationSize.height + interItemSpacing
         }
         watermarkHeight += deviceSize.height + interItemSpacing
-        let watermarkWidth = max(timeSize.width, max(directionSize.width, max(contentSize.width, max(locationSize.width, deviceSize.width)))) + padding * 2
+        if signatureImage != nil {
+            watermarkHeight += signatureSize.height + interItemSpacing
+        }
+        let watermarkWidth = max(timeSize.width, max(directionSize.width, max(contentSize.width, max(locationSize.width, max(deviceSize.width, signatureSize.width))))) + padding * 2
 
         let leftMargin: CGFloat = 16 * layoutScale
         let bottomMargin: CGFloat = 30 * layoutScale
@@ -1341,8 +1357,25 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         }
 
         deviceText.draw(at: CGPoint(x: watermarkRect.minX + padding, y: drawY))
+        drawY += deviceSize.height + interItemSpacing
+
+        if let signatureImage = signatureImage {
+            signatureImage.draw(in: CGRect(x: watermarkRect.minX + padding, y: drawY,
+                                           width: signatureSize.width, height: signatureSize.height))
+        }
 
         return UIGraphicsGetImageFromCurrentImageContext() ?? image
+    }
+
+    /// 把透明底签名图按指定颜色染色：先铺色，再用原图 alpha 裁剪（destinationIn）
+    private static func tinted(_ image: UIImage, color: UIColor) -> UIImage {
+        let renderer = UIGraphicsImageRenderer(size: image.size)
+        return renderer.image { ctx in
+            color.setFill()
+            ctx.fill(CGRect(origin: .zero, size: image.size))
+            image.draw(in: CGRect(origin: .zero, size: image.size),
+                       blendMode: .destinationIn, alpha: 1)
+        }
     }
 
     // MARK: - 码制名称
