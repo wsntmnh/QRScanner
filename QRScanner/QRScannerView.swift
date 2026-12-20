@@ -1293,17 +1293,21 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         let locationSize = locationText?.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
         let deviceSize = deviceText.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size
 
-        // 手写签名图（设置 → 水印 → 手写签名）：右下角型号下方，高度约两个内容行，
-        // 按水印文字颜色染色（存的是透明底黑色笔画，取 alpha 做模板）
-        var signatureImage: UIImage? = nil
+        // 文字签名（设置 → 水印 → 文字签名）：右下角型号下方，所选字体绘制，字号约内容行 1.8 倍
+        let signatureName = SettingsManager.shared.watermarkSignatureText
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var signatureText: NSAttributedString? = nil
         var signatureSize: CGSize = .zero
-        if let rawSignature = SettingsManager.shared.watermarkSignatureImage,
-           rawSignature.size.width > 0, rawSignature.size.height > 0 {
-            let targetHeight = fontSizeSetting.contentFontSize * textScale * 2.2
-            let aspect = rawSignature.size.width / rawSignature.size.height
-            let targetWidth = min(targetHeight * aspect, maxTextWidth)
-            signatureSize = CGSize(width: targetWidth, height: targetWidth / aspect)
-            signatureImage = Self.tinted(rawSignature, color: textColor)
+        if !signatureName.isEmpty {
+            let signatureFont = SettingsManager.shared.signatureFont(
+                size: fontSizeSetting.contentFontSize * textScale * 1.8)
+            signatureText = NSAttributedString(string: signatureName, attributes: [
+                .font: signatureFont,
+                .foregroundColor: textColor
+            ])
+            signatureSize = signatureText!.boundingRect(
+                with: CGSize(width: maxTextWidth, height: 60 * textScale),
+                options: .usesLineFragmentOrigin, context: nil).size
         }
 
         let padding: CGFloat = 12 * textScale
@@ -1352,10 +1356,10 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             drawY += locationSize.height + interItemSpacing
         }
 
-        // 手机型号 + 手写签名：照片右下角单独显示（Ws 要求），与主水印同风格半透明底框，右对齐
+        // 手机型号 + 文字签名：照片右下角单独显示（Ws 要求），与主水印同风格半透明底框，右对齐
         let cornerContentWidth = max(deviceSize.width, signatureSize.width)
         var cornerHeight = deviceSize.height + padding * 2
-        if signatureImage != nil {
+        if signatureText != nil {
             cornerHeight += signatureSize.height + interItemSpacing
         }
         let cornerWidth = cornerContentWidth + padding * 2
@@ -1370,23 +1374,11 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         var cornerY = cornerRect.minY + padding
         deviceText.draw(at: CGPoint(x: cornerRect.maxX - padding - deviceSize.width, y: cornerY))
         cornerY += deviceSize.height + interItemSpacing
-        if let signatureImage = signatureImage {
-            signatureImage.draw(in: CGRect(x: cornerRect.maxX - padding - signatureSize.width, y: cornerY,
-                                           width: signatureSize.width, height: signatureSize.height))
+        if let signatureText = signatureText {
+            signatureText.draw(at: CGPoint(x: cornerRect.maxX - padding - signatureSize.width, y: cornerY))
         }
 
         return UIGraphicsGetImageFromCurrentImageContext() ?? image
-    }
-
-    /// 把透明底签名图按指定颜色染色：先铺色，再用原图 alpha 裁剪（destinationIn）
-    private static func tinted(_ image: UIImage, color: UIColor) -> UIImage {
-        let renderer = UIGraphicsImageRenderer(size: image.size)
-        return renderer.image { ctx in
-            color.setFill()
-            ctx.fill(CGRect(origin: .zero, size: image.size))
-            image.draw(in: CGRect(origin: .zero, size: image.size),
-                       blendMode: .destinationIn, alpha: 1)
-        }
     }
 
     // MARK: - 码制名称
