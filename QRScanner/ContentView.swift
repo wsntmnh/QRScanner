@@ -2294,6 +2294,9 @@ struct WatermarkPreview: View {
                 Text("https://example.com/product/12345")
                     .font(.system(size: 13 * CGFloat(settings.watermarkFontScale), weight: .medium))
                     .opacity(0.9)
+                Text(DeviceModel.displayName)
+                    .font(.system(size: 13 * CGFloat(settings.watermarkFontScale), weight: .medium))
+                    .opacity(0.9)
             }
             .foregroundColor(Color(uiColor: settings.resolvedWatermarkColor))
             .shadow(color: .black.opacity(0.8), radius: 1)
