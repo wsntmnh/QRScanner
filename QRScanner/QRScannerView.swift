@@ -1358,28 +1358,41 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         }
 
         // 文字签名（上）+ 手机型号（下）：照片右下角单独显示（Ws 要求），与主水印同风格半透明底框，右对齐
-        // 两行间距比主水印行距略宽一点，签名与型号不挤在一起
-        let cornerSpacing: CGFloat = 6 * textScale
-        let cornerContentWidth = max(deviceSize.width, signatureSize.width)
-        var cornerHeight = deviceSize.height + padding * 2
+        // 框高按两行文字实际高度紧贴（Ws 反馈 2.10.19 框太高）：
+        // boundingRect 的行高含字体 leading（签名艺术字体尤其虚高），这里把每行高度
+        // 收紧到字号的 1.15 倍，绘制时上移半个差值让字形在行内居中；
+        // 内边距也比主水印小（上下 6、左右 10），行距 2，不留多余空白
+        let cornerPaddingV: CGFloat = 6 * textScale
+        let cornerPaddingH: CGFloat = 10 * textScale
+        let cornerSpacing: CGFloat = 2 * textScale
+        let deviceLineHeight = min(deviceSize.height, contentFont.pointSize * 1.15)
+        let signatureLineHeight = signatureText == nil ? 0
+            : min(signatureSize.height, fontSizeSetting.contentFontSize * textScale * 1.35 * 1.15)
+        let cornerContentWidth = ceil(max(deviceSize.width, signatureSize.width))
+        var cornerHeight = deviceLineHeight + cornerPaddingV * 2
         if signatureText != nil {
-            cornerHeight += signatureSize.height + cornerSpacing
+            cornerHeight += signatureLineHeight + cornerSpacing
         }
-        let cornerWidth = cornerContentWidth + padding * 2
+        let cornerWidth = cornerContentWidth + cornerPaddingH * 2
         let cornerRect = CGRect(x: size.width - cornerWidth - leftMargin,
                                 y: size.height - cornerHeight - bottomMargin,
                                 width: cornerWidth, height: cornerHeight)
         context.setFillColor(UIColor.black.withAlphaComponent(0.45).cgColor)
-        let cornerPath = UIBezierPath(roundedRect: cornerRect, cornerRadius: 10 * textScale)
+        let cornerPath = UIBezierPath(roundedRect: cornerRect, cornerRadius: 8 * textScale)
         context.addPath(cornerPath.cgPath)
         context.fillPath()
 
-        var cornerY = cornerRect.minY + padding
+        var cornerY = cornerRect.minY + cornerPaddingV
         if let signatureText = signatureText {
-            signatureText.draw(at: CGPoint(x: cornerRect.maxX - padding - signatureSize.width, y: cornerY))
-            cornerY += signatureSize.height + cornerSpacing
+            // 行高收紧后，绘制起点上移 (原行高-收紧行高)/2，字形仍在行内居中不偏下
+            let drawOffset = (signatureSize.height - signatureLineHeight) / 2
+            signatureText.draw(at: CGPoint(x: cornerRect.maxX - cornerPaddingH - signatureSize.width,
+                                           y: cornerY - drawOffset))
+            cornerY += signatureLineHeight + cornerSpacing
         }
-        deviceText.draw(at: CGPoint(x: cornerRect.maxX - padding - deviceSize.width, y: cornerY))
+        let deviceDrawOffset = (deviceSize.height - deviceLineHeight) / 2
+        deviceText.draw(at: CGPoint(x: cornerRect.maxX - cornerPaddingH - deviceSize.width,
+                                    y: cornerY - deviceDrawOffset))
 
         return UIGraphicsGetImageFromCurrentImageContext() ?? image
     }
