@@ -28,7 +28,8 @@ class SettingsManager: ObservableObject {
     private let scanGlassTransparencyKey = "scan_glass_transparency"
     private let flashModeKey = "flash_mode"
     private let manualPhotoVINKey = "manual_photo_vin_enabled"
-    private let watermarkSignatureKey = "watermark_signature_png_base64"
+    private let watermarkSignatureTextKey = "watermark_signature_text"
+    private let watermarkSignatureFontKey = "watermark_signature_font"
     
     // MARK: 水印文字颜色选项
     enum WatermarkColor: String, CaseIterable, Identifiable {
@@ -264,23 +265,23 @@ class SettingsManager: ObservableObject {
         }
     }
 
-    /// 手写签名图（透明底 PNG 的 base64，笔画为不透明黑色，绘制水印时按水印文字颜色染色）；
-    /// nil 表示未设置签名，水印不带签名行。存 base64 字符串，随备份一起导出/导入。
-    @Published var watermarkSignatureBase64: String? {
+    /// 文字签名（姓名）：空字符串表示不显示签名
+    @Published var watermarkSignatureText: String {
         didSet {
-            if let base64 = watermarkSignatureBase64 {
-                UserDefaults.standard.set(base64, forKey: watermarkSignatureKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: watermarkSignatureKey)
-            }
+            UserDefaults.standard.set(watermarkSignatureText, forKey: watermarkSignatureTextKey)
         }
     }
 
-    /// 解码后的签名图（未设置或数据损坏时为 nil）
-    var watermarkSignatureImage: UIImage? {
-        guard let base64 = watermarkSignatureBase64,
-              let data = Data(base64Encoded: base64) else { return nil }
-        return UIImage(data: data)
+    /// 签名字体标识（见 SignatureFont）；存标识不存字体名，换机/系统升级靠运行时可用性过滤
+    @Published var watermarkSignatureFont: String {
+        didSet {
+            UserDefaults.standard.set(watermarkSignatureFont, forKey: watermarkSignatureFontKey)
+        }
+    }
+
+    /// 签名实际用的字体：所选字体不可用时回退系统半粗体
+    func signatureFont(size: CGFloat) -> UIFont {
+        SignatureFont.font(identifier: watermarkSignatureFont, size: size)
     }
 
     // MARK: - 设置项快照（供备份文件导出/导入）
@@ -290,7 +291,7 @@ class SettingsManager: ObservableObject {
         [autoSavePhotoKey, photoQualityKey, watermarkFontSizeKey,
          showLocationInWatermarkKey, customLocationTextKey, watermarkColorKey, watermarkFontScaleKey,
          watermarkCustomColorKey, recognizeAnyCodeKey, scanGlassTransparencyKey, flashModeKey,
-         manualPhotoVINKey, watermarkSignatureKey]
+         manualPhotoVINKey, watermarkSignatureTextKey, watermarkSignatureFontKey]
     }
 
     /// 导出成「类型前缀 + 值」的字符串字典，方便塞进 JSON 快照
@@ -372,7 +373,8 @@ class SettingsManager: ObservableObject {
             watermarkFontScale = min(max(defaults.double(forKey: watermarkFontScaleKey), 0.6), 2.0)
         }
         watermarkCustomColorHex = defaults.string(forKey: watermarkCustomColorKey)
-        watermarkSignatureBase64 = defaults.string(forKey: watermarkSignatureKey)
+        watermarkSignatureText = defaults.string(forKey: watermarkSignatureTextKey) ?? ""
+        watermarkSignatureFont = defaults.string(forKey: watermarkSignatureFontKey) ?? SignatureFont.defaultIdentifier
     }
 
 
@@ -429,7 +431,8 @@ class SettingsManager: ObservableObject {
         let savedFontScale = UserDefaults.standard.object(forKey: watermarkFontScaleKey) as? Double
         self.watermarkFontScale = savedFontScale ?? 1.0
         self.watermarkCustomColorHex = UserDefaults.standard.string(forKey: watermarkCustomColorKey)
-        self.watermarkSignatureBase64 = UserDefaults.standard.string(forKey: watermarkSignatureKey)
+        self.watermarkSignatureText = UserDefaults.standard.string(forKey: watermarkSignatureTextKey) ?? ""
+        self.watermarkSignatureFont = UserDefaults.standard.string(forKey: watermarkSignatureFontKey) ?? SignatureFont.defaultIdentifier
 
         let savedFlashMode = UserDefaults.standard.string(forKey: flashModeKey)
         self.flashMode = FlashMode.allCases.first { $0.rawValue == savedFlashMode } ?? .auto
@@ -528,6 +531,46 @@ extension UIColor {
     }
 }
 
+
+// MARK: - 签名字体（iOS 系统自带中文字体）
+/// 候选字体运行时逐个校验 UIFont(name:) 是否可用，只把设备上实际有的列出来选；
+/// 绘制时同样校验，不可用回退苹方/系统字体，不会出现空白签名。
+enum SignatureFont {
+    struct Option: Identifiable {
+        let identifier: String
+        let displayName: String
+        let fontName: String
+        var id: String { identifier }
+    }
+
+    static let defaultIdentifier = "pingfang"
+
+    static let candidates: [Option] = [
+        Option(identifier: "pingfang", displayName: "苹方", fontName: "PingFangSC-Semibold"),
+        Option(identifier: "songti", displayName: "宋体", fontName: "STSongti-SC-Bold"),
+        Option(identifier: "kaiti", displayName: "楷体", fontName: "STKaiti-SC-Bold"),
+        Option(identifier: "yuanti", displayName: "圆体", fontName: "STYuanti-SC-Bold"),
+        Option(identifier: "hannotate", displayName: "手写体", fontName: "HannotateSC-W7"),
+        Option(identifier: "xingkai", displayName: "行楷", fontName: "STXingkai-SC-Bold"),
+        Option(identifier: "libian", displayName: "隶变", fontName: "STLibianSC-Regular"),
+        Option(identifier: "baoli", displayName: "报隶", fontName: "STBaoliSC-Regular"),
+        Option(identifier: "weibei", displayName: "魏碑", fontName: "STWeibeiSC-Bold"),
+        Option(identifier: "wawati", displayName: "娃娃体", fontName: "DFWaWaSC-W5"),
+    ]
+
+    /// 本机实际可用的字体选项
+    static var availableOptions: [Option] {
+        candidates.filter { UIFont(name: $0.fontName, size: 17) != nil }
+    }
+
+    static func font(identifier: String, size: CGFloat) -> UIFont {
+        if let option = candidates.first(where: { $0.identifier == identifier }),
+           let font = UIFont(name: option.fontName, size: size) {
+            return font
+        }
+        return UIFont.systemFont(ofSize: size, weight: .semibold)
+    }
+}
 
 // MARK: - 外观
 /// 主题只保留「跟随系统」：启动时把窗口外观恢复为跟随系统，
