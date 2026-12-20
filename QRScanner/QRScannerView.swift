@@ -1293,20 +1293,21 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         let locationSize = locationText?.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
         let deviceSize = deviceText.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size
 
-        // 文字签名（设置 → 水印 → 文字签名）：右下角型号下方，所选字体绘制，字号约内容行 1.8 倍
+        // 文字签名（设置 → 水印 → 文字签名）：右下角上方（型号在下），所选字体绘制，
+        // 字号约内容行 1.35 倍——比内容行略大、与时间行接近，不喧宾夺主
         let signatureName = SettingsManager.shared.watermarkSignatureText
             .trimmingCharacters(in: .whitespacesAndNewlines)
         var signatureText: NSAttributedString? = nil
         var signatureSize: CGSize = .zero
         if !signatureName.isEmpty {
             let signatureFont = SettingsManager.shared.signatureFont(
-                size: fontSizeSetting.contentFontSize * textScale * 1.8)
+                size: fontSizeSetting.contentFontSize * textScale * 1.35)
             signatureText = NSAttributedString(string: signatureName, attributes: [
                 .font: signatureFont,
                 .foregroundColor: textColor
             ])
             signatureSize = signatureText!.boundingRect(
-                with: CGSize(width: maxTextWidth, height: 60 * textScale),
+                with: CGSize(width: maxTextWidth, height: 48 * textScale),
                 options: .usesLineFragmentOrigin, context: nil).size
         }
 
@@ -1356,11 +1357,13 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             drawY += locationSize.height + interItemSpacing
         }
 
-        // 手机型号 + 文字签名：照片右下角单独显示（Ws 要求），与主水印同风格半透明底框，右对齐
+        // 文字签名（上）+ 手机型号（下）：照片右下角单独显示（Ws 要求），与主水印同风格半透明底框，右对齐
+        // 两行间距比主水印行距略宽一点，签名与型号不挤在一起
+        let cornerSpacing: CGFloat = 6 * textScale
         let cornerContentWidth = max(deviceSize.width, signatureSize.width)
         var cornerHeight = deviceSize.height + padding * 2
         if signatureText != nil {
-            cornerHeight += signatureSize.height + interItemSpacing
+            cornerHeight += signatureSize.height + cornerSpacing
         }
         let cornerWidth = cornerContentWidth + padding * 2
         let cornerRect = CGRect(x: size.width - cornerWidth - leftMargin,
@@ -1372,11 +1375,11 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         context.fillPath()
 
         var cornerY = cornerRect.minY + padding
-        deviceText.draw(at: CGPoint(x: cornerRect.maxX - padding - deviceSize.width, y: cornerY))
-        cornerY += deviceSize.height + interItemSpacing
         if let signatureText = signatureText {
             signatureText.draw(at: CGPoint(x: cornerRect.maxX - padding - signatureSize.width, y: cornerY))
+            cornerY += signatureSize.height + cornerSpacing
         }
+        deviceText.draw(at: CGPoint(x: cornerRect.maxX - padding - deviceSize.width, y: cornerY))
 
         return UIGraphicsGetImageFromCurrentImageContext() ?? image
     }
