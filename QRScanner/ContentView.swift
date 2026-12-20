@@ -1769,7 +1769,7 @@ struct SettingsView: View {
         } header: {
             Text("手写签名")
         } footer: {
-            Text("签名会显示在照片水印的手机型号下方，颜色跟随水印文字颜色；随备份文件一起导出。")
+            Text("签名与手机型号一起显示在照片右下角，颜色跟随水印文字颜色；随备份文件一起导出。")
         }
         .sheet(isPresented: $showSignaturePad) {
             SignaturePadView()
@@ -2464,6 +2464,18 @@ struct WatermarkPreview: View {
                 Text("https://example.com/product/12345")
                     .font(.system(size: 13 * CGFloat(settings.watermarkFontScale), weight: .medium))
                     .opacity(0.9)
+            }
+            .foregroundColor(Color(uiColor: settings.resolvedWatermarkColor))
+            .shadow(color: .black.opacity(0.8), radius: 1)
+            .padding(EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10))
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.black.opacity(0.55))
+            )
+            .padding(12)
+
+            // 右下角：手机型号 + 手写签名（与照片实际排版一致）
+            VStack(alignment: .trailing, spacing: 4) {
                 Text(DeviceModel.displayName)
                     .font(.system(size: 13 * CGFloat(settings.watermarkFontScale), weight: .medium))
                     .opacity(0.9)
@@ -2483,6 +2495,7 @@ struct WatermarkPreview: View {
                     .fill(Color.black.opacity(0.55))
             )
             .padding(12)
+            .frame(maxWidth: .infinity, alignment: .bottomTrailing)
         }
         .frame(height: settings.watermarkSignatureImage == nil ? 140 : 180)
         .clipShape(RoundedRectangle(cornerRadius: 12))
