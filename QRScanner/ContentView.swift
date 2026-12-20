@@ -2337,15 +2337,15 @@ struct WatermarkPreview: View {
             )
             .padding(12)
 
-            // 右下角：手机型号 + 手写签名（与照片实际排版一致）
-            VStack(alignment: .trailing, spacing: 4) {
+            // 右下角：文字签名（上）+ 手机型号（下），与照片实际排版一致
+            VStack(alignment: .trailing, spacing: 6) {
+                if !settings.watermarkSignatureText.isEmpty {
+                    Text(settings.watermarkSignatureText)
+                        .font(Font(settings.signatureFont(size: 18 * CGFloat(settings.watermarkFontScale))))
+                }
                 Text(DeviceModel.displayName)
                     .font(.system(size: 13 * CGFloat(settings.watermarkFontScale), weight: .medium))
                     .opacity(0.9)
-                if !settings.watermarkSignatureText.isEmpty {
-                    Text(settings.watermarkSignatureText)
-                        .font(Font(settings.signatureFont(size: 24 * CGFloat(settings.watermarkFontScale))))
-                }
             }
             .foregroundColor(Color(uiColor: settings.resolvedWatermarkColor))
             .shadow(color: .black.opacity(0.8), radius: 1)
