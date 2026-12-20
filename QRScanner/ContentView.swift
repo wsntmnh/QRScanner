@@ -2337,8 +2337,8 @@ struct WatermarkPreview: View {
             )
             .padding(12)
 
-            // 右下角：文字签名（上）+ 手机型号（下），与照片实际排版一致
-            VStack(alignment: .trailing, spacing: 6) {
+            // 右下角：文字签名（上）+ 手机型号（下），框高紧贴两行实际文字，与照片实际排版一致
+            VStack(alignment: .trailing, spacing: 2) {
                 if !settings.watermarkSignatureText.isEmpty {
                     Text(settings.watermarkSignatureText)
                         .font(Font(settings.signatureFont(size: 18 * CGFloat(settings.watermarkFontScale))))
@@ -2349,7 +2349,7 @@ struct WatermarkPreview: View {
             }
             .foregroundColor(Color(uiColor: settings.resolvedWatermarkColor))
             .shadow(color: .black.opacity(0.8), radius: 1)
-            .padding(EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10))
+            .padding(EdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 10))
             .background(
                 RoundedRectangle(cornerRadius: 8)
                     .fill(Color.black.opacity(0.55))
