@@ -1493,7 +1493,6 @@ struct SettingsView: View {
     @ObservedObject private var locationManager = LocationManager.shared
     @State private var showHistory = false
     @State private var showLocationPicker = false
-    @State private var showSignaturePad = false
     @State private var selectedTab: SettingsTab = .scan
 
     /// 设置分栏
@@ -1741,38 +1740,36 @@ struct SettingsView: View {
         }
 
         Section {
-            if let signature = settings.watermarkSignatureImage {
-                HStack {
-                    Text("当前签名")
-                    Spacer(minLength: 8)
-                    Image(uiImage: signature)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(height: 36)
-                        .foregroundColor(Color(uiColor: settings.resolvedWatermarkColor))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.55)))
+            TextField("签名文字（姓名）", text: $settings.watermarkSignatureText)
+                .autocorrectionDisabled()
+            ForEach(SignatureFont.availableOptions) { option in
+                Button {
+                    settings.watermarkSignatureFont = option.identifier
+                } label: {
+                    HStack(spacing: 12) {
+                        Text(option.displayName)
+                            .foregroundColor(.primary)
+                        Spacer(minLength: 8)
+                        Text(settings.watermarkSignatureText.isEmpty ? "签名示例" : settings.watermarkSignatureText)
+                            .font(Font(SignatureFont.font(identifier: option.identifier, size: 20)))
+                            .foregroundColor(.primary)
+                        if settings.watermarkSignatureFont == option.identifier {
+                            Image(systemName: "checkmark")
+                                .font(.body.weight(.semibold))
+                                .foregroundColor(.accentColor)
+                        }
+                    }
                 }
-                Button("重新签名") {
-                    showSignaturePad = true
-                }
-                Button("删除签名", role: .destructive) {
-                    settings.watermarkSignatureBase64 = nil
-                }
-            } else {
-                Button("手写签名") {
-                    showSignaturePad = true
+            }
+            if !settings.watermarkSignatureText.isEmpty {
+                Button("清除签名", role: .destructive) {
+                    settings.watermarkSignatureText = ""
                 }
             }
         } header: {
-            Text("手写签名")
+            Text("文字签名")
         } footer: {
-            Text("签名与手机型号一起显示在照片右下角，颜色跟随水印文字颜色；随备份文件一起导出。")
-        }
-        .sheet(isPresented: $showSignaturePad) {
-            SignaturePadView()
+            Text("签名与手机型号一起显示在照片右下角，颜色跟随水印文字颜色；清空签名文字即关闭。随备份文件一起导出。")
         }
 
         Section {
@@ -2312,140 +2309,6 @@ struct LocationPickerView: View {
     }
 }
 
-// MARK: - 手写签名画板（设置 → 水印 → 手写签名）
-/// 触摸手写签名：保存为透明底 PNG（黑色笔画），水印绘制时按水印文字颜色染色。
-struct SignaturePadView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var strokes: [[CGPoint]] = []
-    @State private var currentStroke: [CGPoint] = []
-    @State private var canvasSize: CGSize = .zero
-
-    private var isEmpty: Bool { strokes.isEmpty && currentStroke.isEmpty }
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 16) {
-                Text("在下面区域手写签名，保存后会显示在照片水印里")
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
-                    .padding(.top, 12)
-
-                GeometryReader { geo in
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(Color(uiColor: .secondarySystemBackground))
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(Color.primary.opacity(0.15), lineWidth: 1)
-                        if isEmpty {
-                            Text("在此签名")
-                                .foregroundColor(.secondary)
-                        }
-                        Canvas { context, _ in
-                            for stroke in strokes + [currentStroke] where stroke.count > 1 {
-                                var path = Path()
-                                path.move(to: stroke[0])
-                                for point in stroke.dropFirst() {
-                                    path.addLine(to: point)
-                                }
-                                context.stroke(path, with: .color(.primary),
-                                               style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
-                            }
-                            // 单点笔画（点一下）画成圆点
-                            for stroke in strokes + [currentStroke] where stroke.count == 1 {
-                                let dot = CGRect(x: stroke[0].x - 1.75, y: stroke[0].y - 1.75, width: 3.5, height: 3.5)
-                                context.fill(Path(ellipseIn: dot), with: .color(.primary))
-                            }
-                        }
-                    }
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                currentStroke.append(value.location)
-                            }
-                            .onEnded { _ in
-                                if !currentStroke.isEmpty {
-                                    strokes.append(currentStroke)
-                                    currentStroke = []
-                                }
-                            }
-                    )
-                    .onAppear { canvasSize = geo.size }
-                    .onChange(of: geo.size) { _, newSize in canvasSize = newSize }
-                }
-                .frame(height: 240)
-                .padding(.horizontal)
-
-                HStack(spacing: 16) {
-                    Button("清除") {
-                        strokes = []
-                        currentStroke = []
-                    }
-                    .disabled(isEmpty)
-                    Button("撤销一笔") {
-                        if !strokes.isEmpty { strokes.removeLast() }
-                    }
-                    .disabled(strokes.isEmpty)
-                }
-                .padding(.bottom, 20)
-            }
-            .navigationTitle("手写签名")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("取消") { dismiss() }
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("保存") { save() }
-                        .disabled(isEmpty)
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-    }
-
-    /// 把笔画按包围盒裁剪后渲染成透明底 PNG，存进设置（随备份导出）
-    private func save() {
-        let allPoints = strokes.flatMap { $0 }
-        guard !allPoints.isEmpty else { return }
-        let pad: CGFloat = 10
-        let minX = max(allPoints.map(\.x).min()! - pad, 0)
-        let minY = max(allPoints.map(\.y).min()! - pad, 0)
-        let maxX = allPoints.map(\.x).max()! + pad
-        let maxY = allPoints.map(\.y).max()! + pad
-        let size = CGSize(width: max(maxX - minX, 1), height: max(maxY - minY, 1))
-
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 3
-        format.opaque = false
-        let renderer = UIGraphicsImageRenderer(size: size, format: format)
-        let image = renderer.image { ctx in
-            ctx.cgContext.setStrokeColor(UIColor.black.cgColor)
-            ctx.cgContext.setFillColor(UIColor.black.cgColor)
-            ctx.cgContext.setLineWidth(3.5)
-            ctx.cgContext.setLineCap(.round)
-            ctx.cgContext.setLineJoin(.round)
-            for stroke in strokes {
-                if stroke.count == 1 {
-                    let dot = CGRect(x: stroke[0].x - minX - 1.75, y: stroke[0].y - minY - 1.75, width: 3.5, height: 3.5)
-                    ctx.cgContext.fillEllipse(in: dot)
-                } else {
-                    ctx.cgContext.beginPath()
-                    ctx.cgContext.move(to: CGPoint(x: stroke[0].x - minX, y: stroke[0].y - minY))
-                    for point in stroke.dropFirst() {
-                        ctx.cgContext.addLine(to: CGPoint(x: point.x - minX, y: point.y - minY))
-                    }
-                    ctx.cgContext.strokePath()
-                }
-            }
-        }
-        if let data = image.pngData() {
-            SettingsManager.shared.watermarkSignatureBase64 = data.base64EncodedString()
-        }
-        dismiss()
-    }
-}
-
 // MARK: - 水印效果预览（模拟照片上的水印条）
 struct WatermarkPreview: View {
     @ObservedObject private var settings = SettingsManager.shared
@@ -2479,12 +2342,9 @@ struct WatermarkPreview: View {
                 Text(DeviceModel.displayName)
                     .font(.system(size: 13 * CGFloat(settings.watermarkFontScale), weight: .medium))
                     .opacity(0.9)
-                if let signature = settings.watermarkSignatureImage {
-                    Image(uiImage: signature)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(height: 28 * CGFloat(settings.watermarkFontScale))
+                if !settings.watermarkSignatureText.isEmpty {
+                    Text(settings.watermarkSignatureText)
+                        .font(Font(settings.signatureFont(size: 24 * CGFloat(settings.watermarkFontScale))))
                 }
             }
             .foregroundColor(Color(uiColor: settings.resolvedWatermarkColor))
@@ -2497,7 +2357,7 @@ struct WatermarkPreview: View {
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .bottomTrailing)
         }
-        .frame(height: settings.watermarkSignatureImage == nil ? 140 : 180)
+        .frame(height: settings.watermarkSignatureText.isEmpty ? 140 : 180)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .padding(.vertical, 4)
     }
