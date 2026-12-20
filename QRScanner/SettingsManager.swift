@@ -28,6 +28,7 @@ class SettingsManager: ObservableObject {
     private let scanGlassTransparencyKey = "scan_glass_transparency"
     private let flashModeKey = "flash_mode"
     private let manualPhotoVINKey = "manual_photo_vin_enabled"
+    private let watermarkSignatureKey = "watermark_signature_png_base64"
     
     // MARK: 水印文字颜色选项
     enum WatermarkColor: String, CaseIterable, Identifiable {
@@ -263,6 +264,25 @@ class SettingsManager: ObservableObject {
         }
     }
 
+    /// 手写签名图（透明底 PNG 的 base64，笔画为不透明黑色，绘制水印时按水印文字颜色染色）；
+    /// nil 表示未设置签名，水印不带签名行。存 base64 字符串，随备份一起导出/导入。
+    @Published var watermarkSignatureBase64: String? {
+        didSet {
+            if let base64 = watermarkSignatureBase64 {
+                UserDefaults.standard.set(base64, forKey: watermarkSignatureKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: watermarkSignatureKey)
+            }
+        }
+    }
+
+    /// 解码后的签名图（未设置或数据损坏时为 nil）
+    var watermarkSignatureImage: UIImage? {
+        guard let base64 = watermarkSignatureBase64,
+              let data = Data(base64Encoded: base64) else { return nil }
+        return UIImage(data: data)
+    }
+
     // MARK: - 设置项快照（供备份文件导出/导入）
 
     /// 参与备份文件的设置键
@@ -270,7 +290,7 @@ class SettingsManager: ObservableObject {
         [autoSavePhotoKey, photoQualityKey, watermarkFontSizeKey,
          showLocationInWatermarkKey, customLocationTextKey, watermarkColorKey, watermarkFontScaleKey,
          watermarkCustomColorKey, recognizeAnyCodeKey, scanGlassTransparencyKey, flashModeKey,
-         manualPhotoVINKey]
+         manualPhotoVINKey, watermarkSignatureKey]
     }
 
     /// 导出成「类型前缀 + 值」的字符串字典，方便塞进 JSON 快照
@@ -352,6 +372,7 @@ class SettingsManager: ObservableObject {
             watermarkFontScale = min(max(defaults.double(forKey: watermarkFontScaleKey), 0.6), 2.0)
         }
         watermarkCustomColorHex = defaults.string(forKey: watermarkCustomColorKey)
+        watermarkSignatureBase64 = defaults.string(forKey: watermarkSignatureKey)
     }
 
 
@@ -408,6 +429,7 @@ class SettingsManager: ObservableObject {
         let savedFontScale = UserDefaults.standard.object(forKey: watermarkFontScaleKey) as? Double
         self.watermarkFontScale = savedFontScale ?? 1.0
         self.watermarkCustomColorHex = UserDefaults.standard.string(forKey: watermarkCustomColorKey)
+        self.watermarkSignatureBase64 = UserDefaults.standard.string(forKey: watermarkSignatureKey)
 
         let savedFlashMode = UserDefaults.standard.string(forKey: flashModeKey)
         self.flashMode = FlashMode.allCases.first { $0.rawValue == savedFlashMode } ?? .auto
