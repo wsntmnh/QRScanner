@@ -11,6 +11,7 @@ import ImageIO
 import Vision
 import MapKit
 import Combine
+import AVFoundation
 
 struct ContentView: View {
     /// 启动画面是否还在显示：期间不做任何识别
@@ -23,7 +24,6 @@ struct ContentView: View {
     /// 扫到码时取景框角闪绿光的开关，0.7 秒后自动熄灭
     @State private var scanFlash = false
     @State private var successMessage = ""
-    @State private var resetScanFlag = false
     @State private var isTorchOn = false
     @State private var scannerController: QRScannerViewController?
     @State private var showSettings = false
@@ -68,8 +68,28 @@ struct ContentView: View {
     @State private var showDirectionPicker = false
     /// 识别成功后立刻展示的照片（成功遮罩 / 方向选择里都显示）
     @State private var scanThumb: UIImage?
-    /// 只为在结果里显示照片而拍的这一张：不进预览、不保存
-    @State private var captureForThumbOnly = false
+    /// 当前在拍的照片用途：照片回来时按用途分流，不能靠 pending 状态猜。
+    /// 旧实现用 captureForThumbOnly 一个布尔 + pendingDirection 猜：
+    /// 非自动拍照时选方向快于照片回来，布尔被清掉，照片被误判成手动拍照弹预览/剪贴板确认；
+    /// 照片先回来、选完方向又没人解锁，扫码锁死。用途在拍照发起时定死，回来只认用途。
+    private enum PhotoCapturePurpose {
+        case none
+        /// 非自动保存：只为结果里显示缩略图，不进预览、不保存
+        case thumbOnly
+        /// 自动保存：拍完选方向，选完进预览
+        case scanDirection
+        /// 手动拍照：拍完进预览，保存时可确认剪贴板车架号
+        case manual
+    }
+    @State private var photoCapturePurpose: PhotoCapturePurpose = .none
+    /// 方向已选完/已取消、但照片还在拍：照片回来时按已解决处理（解锁或进预览），不重开选择
+    @State private var directionResolvedWhileCapturing = false
+    @State private var resolvedDirectionTitle: String?
+    @State private var resolvedDirectionContent: String?
+    /// 已取消/重复跳过：回来的照片直接丢弃，不弹预览、不当手动拍照
+    @State private var discardArrivingPhoto = false
+    /// 启动自检定时器（权限弹窗期间推迟，不误报相机没启动）
+    @State private var bootCheckWork: DispatchWorkItem?
     /// 当前预览是否来自手动拍照：是才在点「保存到相册」后走剪贴板车架号确认
     @State private var manualPhotoPreview = false
 
@@ -81,7 +101,7 @@ struct ContentView: View {
                 handlePhotoCaptured(image: image)
             }, onPhotoCaptureFailed: { message in
                 handlePhotoCaptureFailed(message)
-            }, resetFlag: $resetScanFlag, controller: $scannerController,
+            }, controller: $scannerController,
                lensTitles: $lensTitles, selectedLensIndex: $selectedLensIndex,
                scanRegion: $scanRegion,
                onZoomChanged: { value in zoom = value })
@@ -237,6 +257,8 @@ struct ContentView: View {
                 // 「历史」已移到设置页，底部只保留相册 / 拍照 / 手电筒三个高频操作
                 HStack(spacing: 44) {
                     Button(action: {
+                        // 拍照/选方向进行中不进相册，避免相册结果和回来的照片互相顶掉
+                        guard photoCapturePurpose == .none, pendingDirectionRecordID == nil else { return }
                         showImagePicker = true
                     }) {
                         VStack(spacing: 6) {
@@ -634,33 +656,43 @@ struct ContentView: View {
         .onChange(of: settings.recognizeAnyCode) { _, any in
             scannerController?.recognizeAnyCode = any
         }
+        // 相机真正起来（镜头列表到了）就撤掉启动兜底遮罩，别一直盖着取景
+        .onChange(of: lensTitles) { _, titles in
+            if !titles.isEmpty {
+                bootCheckWork?.cancel()
+                bootCheckWork = nil
+                if showBootFallback {
+                    withAnimation { showBootFallback = false }
+                }
+            }
+        }
         // 弹出设置 / 相册 / 全屏看图时暂停识别：避免在设置页里还在后台自动识别、自动拍照
         .onChange(of: showSettings) { _, isOn in
             if isOn {
                 scannerController?.pauseScanning()
             } else {
-                scannerController?.resetScan()
+                resumeScanningIfSafe()
             }
         }
         .onChange(of: showImagePicker) { _, isOn in
             if isOn {
                 scannerController?.pauseScanning()
             } else {
-                scannerController?.resetScan()
+                resumeScanningIfSafe()
             }
         }
         .onChange(of: showFullPhoto) { _, isOn in
             if isOn {
                 scannerController?.pauseScanning()
             } else {
-                scannerController?.resetScan()
+                resumeScanningIfSafe()
             }
         }
         .onChange(of: showTodaySummary) { _, isOn in
             if isOn {
                 scannerController?.pauseScanning()
             } else {
-                scannerController?.resetScan()
+                resumeScanningIfSafe()
             }
         }
     }
@@ -694,12 +726,45 @@ struct ContentView: View {
 
     // MARK: - 启动自检
     /// 相机初始化是异步的，等 4 秒还没拿到控制器/镜头列表就认为启动失败，弹出兜底提示。
+    /// 但首次启动的相机权限弹窗可能停留超过 4 秒：权限未决期间不误报「相机没有启动」，
+    /// 每秒复查一次，用户点完允许、相机起来后遮罩自动消失（lensTitles 变化也会撤遮罩）。
     private func scheduleBootCheck() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-            if scannerController == nil || lensTitles.isEmpty {
-                withAnimation { showBootFallback = true }
+        bootCheckWork?.cancel()
+        let work = DispatchWorkItem { checkBoot() }
+        bootCheckWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
+    }
+
+    private func checkBoot() {
+        if scannerController != nil, !lensTitles.isEmpty {
+            if showBootFallback {
+                withAnimation { showBootFallback = false }
             }
+            return
         }
+        if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+            let work = DispatchWorkItem { checkBoot() }
+            bootCheckWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+            return
+        }
+        withAnimation { showBootFallback = true }
+    }
+
+    /// 关闭设置/相册/全屏看图/今日汇总后恢复识别的唯一入口：
+    /// 方向未选、预览未关、照片还在拍、还有弹层开着时绝不解锁，
+    /// 否则弹层后面同一个码会再触发一次、重复入库。解锁等流程真正结束时再做。
+    private func resumeScanningIfSafe() {
+        guard pendingDirectionRecordID == nil,
+              !showDirectionPicker,
+              !showPreview,
+              !showManualVINConfirm,
+              !showSettings,
+              !showImagePicker,
+              !showFullPhoto,
+              !showTodaySummary,
+              photoCapturePurpose == .none else { return }
+        scannerController?.resetScan()
     }
 
     // MARK: - 变焦
@@ -907,7 +972,7 @@ struct ContentView: View {
             UIPasteboard.general.string = normalized
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             showError(message: "该内容 5 分钟内已记过，未重复记录（已复制到剪贴板）")
-            resetScanFlag = true
+            resumeScanningIfSafe()
             return
         }
 
@@ -929,22 +994,33 @@ struct ContentView: View {
                 }
             }
         }
+        let chosenTitle = direction?.rawValue
+        let contentForWatermark = pendingDirectionText
+
+        withAnimation {
+            showDirectionPicker = false
+            showSuccess = false
+        }
+        pendingDirectionRecordID = nil
+        pendingDirectionText = nil
+
         if duplicateSkipped {
             pendingPhoto = nil
-            scannerController?.resetScan()
-            if let text = pendingDirectionText {
+            pendingRawPhoto = nil
+            if let text = contentForWatermark {
                 UIPasteboard.general.string = ScanRecord.vinInText(text) ?? text
             }
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             showError(message: "该车架号 5 分钟内已记过\(direction?.rawValue ?? "")，未重复添加（已复制到剪贴板）")
+            if photoCapturePurpose != .none {
+                // 照片还在拍：等它回来丢弃并解锁，别让它被误判成手动拍照弹预览
+                directionResolvedWhileCapturing = true
+                discardArrivingPhoto = true
+            } else {
+                scannerController?.resetScan()
+            }
+            return
         }
-        let chosenTitle = direction?.rawValue
-        let contentForWatermark = pendingDirectionText
-
-        withAnimation { showDirectionPicker = false }
-        pendingDirectionRecordID = nil
-        pendingDirectionText = nil
-        captureForThumbOnly = false
 
         // 自动拍照模式下照片已拍好：用原图按选定的入库/出库重绘水印再进预览
         if let raw = pendingRawPhoto, pendingPhoto != nil, let rawImage = UIImage(data: raw) {
@@ -959,6 +1035,26 @@ struct ContentView: View {
             pendingPhoto = nil
             pendingRawPhoto = nil
             showPreviewPhoto(image)
+            return
+        }
+
+        // 照片还没回来就选完了方向（快速选方向）：
+        // 缩略图模式等照片回来只更新缩略图并解锁，绝不进预览/剪贴板确认；
+        // 自动拍照模式等照片回来按已选方向重绘水印进预览
+        switch photoCapturePurpose {
+        case .thumbOnly:
+            directionResolvedWhileCapturing = true
+            discardArrivingPhoto = false
+        case .scanDirection:
+            directionResolvedWhileCapturing = true
+            discardArrivingPhoto = false
+            resolvedDirectionTitle = chosenTitle
+            resolvedDirectionContent = contentForWatermark
+        case .manual, .none:
+            // 照片已回来（缩略图模式）或拍照已失败：选完方向立刻解锁，
+            // 旧实现这里不解锁，非自动拍照选完方向后扫码锁死、只能杀 App
+            pendingRawPhoto = nil
+            scannerController?.resetScan()
         }
     }
 
@@ -989,7 +1085,7 @@ struct ContentView: View {
                 withAnimation {
                     showSuccess = false
                 }
-                resetScanFlag = true
+                resumeScanningIfSafe()
             }
             return
         }
@@ -1001,6 +1097,9 @@ struct ContentView: View {
             // 照片拍完后再弹入库/出库选择（见 handlePhotoCaptured）
             pendingDirectionRecordID = recordID
             pendingDirectionText = result
+            photoCapturePurpose = .scanDirection
+            directionResolvedWhileCapturing = false
+            discardArrivingPhoto = false
             scannerController?.capturePhoto(watermarkContent: result)
         } else {
             withAnimation {
@@ -1009,7 +1108,9 @@ struct ContentView: View {
             // 没开「拍照预览」：仍然拍一张，仅用于在识别结果里和车架号一起显示
             pendingDirectionRecordID = recordID
             pendingDirectionText = result
-            captureForThumbOnly = true
+            photoCapturePurpose = .thumbOnly
+            directionResolvedWhileCapturing = false
+            discardArrivingPhoto = false
             withAnimation { showDirectionPicker = true }
             scannerController?.capturePhoto(watermarkContent: result)
             // 只收起成功提示；方向没选完之前不要放开识别，否则弹层后面还能再扫一单、把待确认记录顶掉
@@ -1030,40 +1131,91 @@ struct ContentView: View {
         pendingDirectionText = nil
         pendingPhoto = nil
         pendingRawPhoto = nil
-        captureForThumbOnly = false
         scanThumb = nil
         successMessage = ""
         withAnimation {
             showDirectionPicker = false
             showSuccess = false
         }
-        scannerController?.resetScan()
-        resetScanFlag = true
+        if photoCapturePurpose != .none {
+            // 照片还在拍：等它回来丢弃并解锁，别误判成手动拍照弹预览
+            directionResolvedWhileCapturing = true
+            discardArrivingPhoto = true
+        } else {
+            scannerController?.resetScan()
+        }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 
     // MARK: - 照片拍摄完成，显示预览
+    /// 照片回来只认拍照发起时定死的用途，不靠 pending 状态猜，
+    /// 快速选方向/取消/重复跳过都不会把这张照片误判成手动拍照
     private func handlePhotoCaptured(image: UIImage) {
-        scanThumb = image
-        pendingRawPhoto = scannerController?.lastProcessedJPEG
-        // 只为展示拍的一张：不弹预览
-        if captureForThumbOnly {
-            captureForThumbOnly = false
+        let purpose = photoCapturePurpose
+        photoCapturePurpose = .none
+        switch purpose {
+        case .none:
+            // 过期照片（看门狗/中断收尾后迟到等）：直接丢弃
             return
-        }
-        // 还没选入库/出库：先弹出选择，选完再显示预览
-        if pendingDirectionRecordID != nil {
+        case .thumbOnly:
+            if discardArrivingPhoto {
+                discardArrivingPhoto = false
+                directionResolvedWhileCapturing = false
+                pendingRawPhoto = nil
+                scannerController?.resetScan()
+                return
+            }
+            scanThumb = image
+            pendingRawPhoto = scannerController?.lastProcessedJPEG
+            if directionResolvedWhileCapturing {
+                // 方向已经选完：只更新缩略图并解锁，不进预览、不走剪贴板确认
+                directionResolvedWhileCapturing = false
+                pendingRawPhoto = nil
+                scannerController?.resetScan()
+            }
+            // 方向还没选：保持锁定，等选完/取消时解锁
+        case .scanDirection:
+            if discardArrivingPhoto {
+                discardArrivingPhoto = false
+                directionResolvedWhileCapturing = false
+                resolvedDirectionTitle = nil
+                resolvedDirectionContent = nil
+                pendingRawPhoto = nil
+                scannerController?.resetScan()
+                return
+            }
+            scanThumb = image
+            pendingRawPhoto = scannerController?.lastProcessedJPEG
+            if directionResolvedWhileCapturing {
+                // 方向已先选完：按已选方向重绘水印直接进预览，不再弹选择
+                let title = resolvedDirectionTitle
+                let content = resolvedDirectionContent
+                directionResolvedWhileCapturing = false
+                resolvedDirectionTitle = nil
+                resolvedDirectionContent = nil
+                if let raw = pendingRawPhoto, let rawImage = UIImage(data: raw),
+                   let redone = scannerController?.watermarked(rawImage, content: content, direction: title) {
+                    pendingRawPhoto = nil
+                    showPreviewPhoto(redone)
+                } else {
+                    pendingRawPhoto = nil
+                    showPreviewPhoto(image)
+                }
+                return
+            }
+            // 还没选入库/出库：先弹出选择，选完再显示预览
             pendingPhoto = image
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             withAnimation {
                 showSuccess = false
                 showDirectionPicker = true
             }
-            return
+        case .manual:
+            scanThumb = image
+            pendingRawPhoto = scannerController?.lastProcessedJPEG
+            manualPhotoPreview = true
+            showPreviewPhoto(image)
         }
-        // 走到这里的是手动拍照（扫码的照片要么只作展示，要么先选方向）
-        manualPhotoPreview = true
-        showPreviewPhoto(image)
     }
 
     /// 进入照片预览
@@ -1079,22 +1231,56 @@ struct ContentView: View {
 
     // MARK: - 拍照失败：恢复界面并允许重新扫描，避免死锁
     private func handlePhotoCaptureFailed(_ message: String) {
-        // 只为展示拍的一张失败：静默忽略，不打断识别流程
-        if captureForThumbOnly {
-            captureForThumbOnly = false
+        let purpose = photoCapturePurpose
+        photoCapturePurpose = .none
+        switch purpose {
+        case .none:
             return
-        }
-        withAnimation {
-            showSuccess = false
-        }
-        // 拍照失败不能让入库/出库选择丢在路上
-        if pendingDirectionRecordID != nil {
+        case .thumbOnly:
+            // 只为展示拍的一张失败：静默忽略，不打断选方向；
+            // 方向已选完/已取消则在这里解锁，方向没选等选完时解锁
+            if directionResolvedWhileCapturing {
+                directionResolvedWhileCapturing = false
+                discardArrivingPhoto = false
+                pendingRawPhoto = nil
+                scannerController?.resetScan()
+            }
+        case .scanDirection:
+            withAnimation {
+                showSuccess = false
+            }
+            if discardArrivingPhoto {
+                discardArrivingPhoto = false
+                directionResolvedWhileCapturing = false
+                resolvedDirectionTitle = nil
+                resolvedDirectionContent = nil
+                pendingRawPhoto = nil
+                scannerController?.resetScan()
+                return
+            }
+            if directionResolvedWhileCapturing {
+                // 方向已选完但照片没拍成：记录已保存，解锁并告知
+                directionResolvedWhileCapturing = false
+                resolvedDirectionTitle = nil
+                resolvedDirectionContent = nil
+                pendingRawPhoto = nil
+                scannerController?.resetScan()
+                showError(message: message)
+                return
+            }
+            // 拍照失败不能让入库/出库选择丢在路上；方向选完/取消时再解锁，
+            // 不能在这里无条件解锁，否则选择弹层后面同一码会重复入库
             pendingPhoto = nil
             pendingRawPhoto = nil
             withAnimation { showDirectionPicker = true }
+            showError(message: message)
+        case .manual:
+            withAnimation {
+                showSuccess = false
+            }
+            showError(message: message)
+            scannerController?.resetScan()
         }
-        showError(message: message)
-        resetScanFlag = true
     }
 
     // MARK: - 保存预览照片前：手动拍照且开关开时，先确认剪贴板车架号再保存
@@ -1161,13 +1347,16 @@ struct ContentView: View {
             dateFormatter.dateFormat = "yyyy:MM:dd"
             dateFormatter.timeZone = TimeZone(secondsFromGMT: 0)
             dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+            // GPS 时间用坐标的定位时刻，不用保存时刻：坐标最多可旧 10 分钟，
+            // 用保存时刻会让照片信息里的时间与坐标对不上
+            let gpsDate = LocationManager.shared.currentCoordinateDate ?? Date()
             properties[kCGImagePropertyGPSDictionary as String] = [
                 kCGImagePropertyGPSLatitude as String: abs(coordinate.latitude),
                 kCGImagePropertyGPSLatitudeRef as String: coordinate.latitude >= 0 ? "N" : "S",
                 kCGImagePropertyGPSLongitude as String: abs(coordinate.longitude),
                 kCGImagePropertyGPSLongitudeRef as String: coordinate.longitude >= 0 ? "E" : "W",
-                kCGImagePropertyGPSTimeStamp as String: timeFormatter.string(from: Date()),
-                kCGImagePropertyGPSDateStamp as String: dateFormatter.string(from: Date())
+                kCGImagePropertyGPSTimeStamp as String: timeFormatter.string(from: gpsDate),
+                kCGImagePropertyGPSDateStamp as String: dateFormatter.string(from: gpsDate)
             ]
         }
         CGImageDestinationAddImage(destination, cgImage, properties as CFDictionary)
@@ -1239,7 +1428,8 @@ struct ContentView: View {
         showFullPhoto = false
         fullPhotoImage = nil
         }
-        resetScanFlag = true
+        // 预览关闭是流程真正结束：直接解锁（全屏关闭的 onChange 也会走安全解锁，不重复出问题）
+        scannerController?.resetScan()
     }
 
     // MARK: - 手电筒
@@ -1264,6 +1454,11 @@ struct ContentView: View {
     /// 直接拍照：暂停扫码识别（相机保持运行），预览关闭后由 resetScan 恢复
     private func takeManualPhoto() {
         guard let controller = scannerController else { return }
+        // 已有照片在拍/方向未选时不叠加手动拍照，避免用途被顶掉
+        guard photoCapturePurpose == .none, pendingDirectionRecordID == nil, !showPreview else { return }
+        photoCapturePurpose = .manual
+        directionResolvedWhileCapturing = false
+        discardArrivingPhoto = false
         controller.pauseScanning()
         controller.capturePhoto(watermarkContent: nil)
     }
@@ -1284,7 +1479,21 @@ struct ContentView: View {
             request.symbologies.append(contentsOf: [.gs1DataBar, .gs1DataBarLimited, .gs1DataBarExpanded])
         }
 
-        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+        // 相册图方向传给 Vision：cgImage 是未旋转的原始像素，不传 orientation
+        // 竖拍照片里的码在 Vision 眼里是横的，识别率大打折扣
+        let orientation: CGImagePropertyOrientation
+        switch image.imageOrientation {
+        case .up: orientation = .up
+        case .down: orientation = .down
+        case .left: orientation = .left
+        case .right: orientation = .right
+        case .upMirrored: orientation = .upMirrored
+        case .downMirrored: orientation = .downMirrored
+        case .leftMirrored: orientation = .leftMirrored
+        case .rightMirrored: orientation = .rightMirrored
+        @unknown default: orientation = .up
+        }
+        let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -1302,7 +1511,7 @@ struct ContentView: View {
                     }
 
                     if let result = best, let payload = result.payloadStringValue {
-                        let symbology = self.visionSymbologyName(result.symbology)
+                        let symbology = CodeSymbologyName.vision(result.symbology)
                         self.handleScanResult(result: payload, symbology: symbology, source: .photoLibrary)
                     } else {
                         self.recognizeVIN(image: image, source: .photoLibrary)
@@ -1316,33 +1525,6 @@ struct ContentView: View {
         }
     }
 
-    private func visionSymbologyName(_ symbology: VNBarcodeSymbology) -> String {
-        // 与相机端 symbologyName 保持一致：iOS 15+ 的 GS1 DataBar 系列
-        if #available(iOS 15.0, *) {
-            switch symbology {
-            case .gs1DataBar: return "GS1 DataBar"
-            case .gs1DataBarLimited: return "GS1 DataBar Limited"
-            case .gs1DataBarExpanded: return "GS1 DataBar Expanded"
-            default: break
-            }
-        }
-        switch symbology {
-        case .qr: return "QR Code"
-        case .aztec: return "Aztec"
-        case .pdf417: return "PDF417"
-        case .dataMatrix: return "Data Matrix"
-        case .ean8: return "EAN-8"
-        case .ean13: return "EAN-13"
-        case .upce: return "UPC-E"
-        case .code39: return "Code 39"
-        case .code93: return "Code 93"
-        case .code128: return "Code 128"
-        case .i2of5: return "Interleaved 2 of 5"
-        case .itf14: return "ITF14"
-        default: return "未知"
-        }
-    }
-
     // MARK: - 车架号（钢印 / 铭牌）识别
     private func recognizeVIN(image: UIImage, source: ScanRecord.ScanSource) {
         VINOCR.recognizeVin(in: image) { vin in
@@ -1350,7 +1532,7 @@ struct ContentView: View {
                 self.showError(message: source == .camera
                                ? "没识别到车架号，靠近一点、避开反光再试"
                                : "图片里没找到车架号，换一张正对钢印的照片")
-                self.scannerController?.resetScan()
+                self.resumeScanningIfSafe()
                 return
             }
             self.handleVINRecognized(vin: vin, image: image, source: source)
@@ -1362,7 +1544,7 @@ struct ContentView: View {
         // 完整性校验：缺位 / 错字直接提示重扫，不入库
         if let reason = ScanRecord.incompleteReason(normalized) {
             showError(message: reason)
-            scannerController?.resetScan()
+            resumeScanningIfSafe()
             return
         }
         scanThumb = image
@@ -1371,7 +1553,7 @@ struct ContentView: View {
             UIPasteboard.general.string = normalized
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             showError(message: "刚记录过，未重复添加（已复制到剪贴板）")
-            scannerController?.resetScan()
+            resumeScanningIfSafe()
             return
         }
 
@@ -1395,7 +1577,7 @@ struct ContentView: View {
             withAnimation { showSuccess = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 withAnimation { self.showSuccess = false }
-                self.resetScanFlag = true
+                self.resumeScanningIfSafe()
             }
         }
     }
@@ -2368,7 +2550,6 @@ struct ScannerWrapperView: UIViewControllerRepresentable {
     var onScan: (String, String) -> Void
     var onPhotoCaptured: ((UIImage) -> Void)?
     var onPhotoCaptureFailed: ((String) -> Void)?
-    @Binding var resetFlag: Bool
     @Binding var controller: QRScannerViewController?
     /// 镜头列表（0.5x / 1x / 3x…）、当前选中档位
     @Binding var lensTitles: [String]
@@ -2403,12 +2584,6 @@ struct ScannerWrapperView: UIViewControllerRepresentable {
         uiViewController.onPhotoCaptureFailed = onPhotoCaptureFailed
         uiViewController.onZoomChanged = { value in
             onZoomChanged?(value)
-        }
-        if resetFlag {
-            uiViewController.resetScan()
-            DispatchQueue.main.async {
-                resetFlag = false
-            }
         }
     }
 }
