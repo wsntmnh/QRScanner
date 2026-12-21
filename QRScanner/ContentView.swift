@@ -238,13 +238,15 @@ struct ContentView: View {
                     .padding(.bottom, 10)
                 }
 
-                // 自动对焦 / 变焦：两个按钮排成一行
+                // 自动对焦 / 变焦 / 复制快捷开关：排成一行
                 HStack(spacing: 10) {
                     focusButton
 
                     if !lensTitles.isEmpty {
                         zoomPill
                     }
+
+                    copyQuickToggle
                 }
                 .padding(.bottom, 10)
 
@@ -905,6 +907,31 @@ struct ContentView: View {
                         }
                     }
             )
+    }
+
+    /// 「扫描后复制车架号」快捷开关：与设置页同一状态，点一下切换并持久化。
+    /// 开 = 绿色高亮 + 实心图标；关 = 半透明黑底 + 空心图标，一眼能分清。
+    private var copyQuickToggle: some View {
+        Button {
+            settings.scanCopyOnly.toggle()
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: settings.scanCopyOnly ? "doc.on.doc.fill" : "doc.on.doc")
+                    .font(.system(size: 12))
+                Text("复制")
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 12)
+            .frame(height: 38)
+            .background(Capsule().fill(settings.scanCopyOnly
+                                       ? Color.green.opacity(0.85)
+                                       : Color.black.opacity(0.3)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(settings.scanCopyOnly ? 0.35 : 0.18), lineWidth: 0.8))
+        }
+        .accessibilityLabel("扫描后复制车架号")
+        .accessibilityValue(settings.scanCopyOnly ? "已打开" : "已关闭")
     }
 
     /// 对焦方式按钮：自动 / 手动（与变焦同高同一行）
