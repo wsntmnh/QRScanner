@@ -63,6 +63,58 @@ enum DeviceModel {
     ]
 }
 
+/// 码制名称映射（相机元数据 / Vision / 相册识别共用一份，避免三处各写一份、名称不一致）
+enum CodeSymbologyName {
+    static func vision(_ symbology: VNBarcodeSymbology) -> String {
+        let raw = symbology.rawValue.replacingOccurrences(of: "VNBarcodeSymbology", with: "")
+        switch raw {
+        case "Code128": return "Code 128"
+        case "Code39", "Code39Checksum", "Code39FullASCII", "Code39FullASCIIChecksum": return "Code 39"
+        case "Code93", "Code93i": return "Code 93"
+        case "Codabar": return "Codabar"
+        case "EAN8": return "EAN-8"
+        case "EAN13": return "EAN-13"
+        case "UPCE": return "UPC-E"
+        case "ITF14": return "ITF-14"
+        case "I2of5", "I2of5Checksum": return "Interleaved 2 of 5"
+        case "GS1DataBar": return "GS1 DataBar"
+        case "GS1DataBarExpanded": return "GS1 DataBar Expanded"
+        case "GS1DataBarLimited": return "GS1 DataBar Limited"
+        case "QR": return "QR Code"
+        case "DataMatrix": return "Data Matrix"
+        case "PDF417", "MicroPDF417": return "PDF417"
+        case "Aztec": return "Aztec"
+        default: return "条形码"
+        }
+    }
+
+    static func metadata(_ type: AVMetadataObject.ObjectType) -> String {
+        if #available(iOS 15.0, *) {
+            switch type {
+            case .gs1DataBar: return "GS1 DataBar"
+            case .gs1DataBarLimited: return "GS1 DataBar Limited"
+            case .gs1DataBarExpanded: return "GS1 DataBar Expanded"
+            default: break
+            }
+        }
+        switch type {
+        case .qr: return "QR Code"
+        case .aztec: return "Aztec"
+        case .pdf417: return "PDF417"
+        case .dataMatrix: return "Data Matrix"
+        case .ean8: return "EAN-8"
+        case .ean13: return "EAN-13"
+        case .upce: return "UPC-E"
+        case .code39, .code39Mod43: return "Code 39"
+        case .code93: return "Code 93"
+        case .code128: return "Code 128"
+        case .interleaved2of5: return "Interleaved 2 of 5"
+        case .itf14: return "ITF14"
+        default: return "未知"
+        }
+    }
+}
+
 class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate, AVCapturePhotoCaptureDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
     static let torchStateDidChangeNotification = Notification.Name("QRScannerViewController.torchStateDidChange")
     var onScan: ((String, String) -> Void)?
@@ -96,6 +148,17 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 拍照进行中标记：防重入，第一张没处理完时新的拍照请求直接忽略，
     /// 避免连拍两张、后拍的顶掉预览。
     private var isCapturingPhoto = false
+    /// 拍照超时看门狗：delegate 一直不回调（会话中断等）时强制收尾，
+    /// 否则 isCapturingPhoto 永远为 true，之后所有拍照都被忽略、界面锁死
+    private var captureWatchdog: DispatchWorkItem?
+    /// 当前这张照片的 uniqueID：看门狗/中断收尾后迟到的 delegate 回调靠它识别并丢弃，
+    /// 不会把一张过期照片弹到下一单的界面上
+    private var activeCaptureID: Int64?
+    /// 会话是否应该运行（预览暂停/退后台时为 false）：中断结束/运行时错误恢复时据此决定要不要重启，
+    /// 避免把预览期间故意停掉的取景又打开
+    private var wantsSessionRunning = false
+    /// 点按对焦代次：旧的恢复定时器不能覆盖新一次点按/正在进行的拍照
+    private var tapFocusGeneration = 0
     /// 用户最近点按对焦的位置（设备坐标）和时间：5 秒内拍照用这个点，
     /// 不被扫码框中心覆盖（Ws 2026-12-18 选加回这一条）
     private var lastTapFocusPoint: CGPoint?
@@ -212,6 +275,73 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             name: UIApplication.willEnterForegroundNotification,
             object: nil
         )
+        // 会话中断（来电、切后台抢占相机等）与运行时错误：不处理的话取景会停在黑屏/定格，
+        // 拍照 delegate 也可能永远不回调
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(sessionWasInterrupted(_:)),
+            name: AVCaptureSession.wasInterruptedNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(sessionInterruptionEnded(_:)),
+            name: AVCaptureSession.interruptionEndedNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(sessionRuntimeError(_:)),
+            name: AVCaptureSession.runtimeErrorNotification,
+            object: nil
+        )
+    }
+
+    @objc private func sessionWasInterrupted(_ notification: Notification) {
+        guard let session = notification.object as? AVCaptureSession, session === captureSession else { return }
+        // 中断期间拍的那张基本拿不回来了：立刻按失败收尾解锁界面，
+        // 迟到的 delegate 回调会被 activeCaptureID 挡掉
+        if isCapturingPhoto {
+            failPendingCapture(message: "相机被中断，拍照未完成，请重试")
+        }
+    }
+
+    @objc private func sessionInterruptionEnded(_ notification: Notification) {
+        guard let session = notification.object as? AVCaptureSession, session === captureSession else { return }
+        if wantsSessionRunning {
+            startSessionIfNeeded()
+            if desiredTorchOn { setTorch(on: true) }
+        }
+    }
+
+    @objc private func sessionRuntimeError(_ notification: Notification) {
+        guard let session = notification.object as? AVCaptureSession, session === captureSession else { return }
+        if isCapturingPhoto {
+            failPendingCapture(message: "相机出错，拍照未完成，请重试")
+        }
+        guard wantsSessionRunning else { return }
+        // 运行时错误后会话可能已停：停干净再重启一次
+        sessionQueue.async { [weak self] in
+            guard let self, let session = self.captureSession, self.wantsSessionRunning else { return }
+            if session.isRunning { session.stopRunning() }
+            session.startRunning()
+            if self.desiredTorchOn { self.setTorch(on: true) }
+        }
+    }
+
+    /// 拍照无结果收尾（看门狗超时 / 会话中断 / 运行时错误共用）：
+    /// 清掉进行中标记、恢复对焦、通知界面恢复；迟到的照片回调会被丢弃
+    private func failPendingCapture(message: String) {
+        captureWatchdog?.cancel()
+        captureWatchdog = nil
+        activeCaptureID = nil
+        isCapturingPhoto = false
+        if let device = device {
+            applyFocusMode(on: device)
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.onPhotoCaptureFailed?(message)
+        }
     }
 
     /// 启动页结束：放开识别，并清掉启动期残留的锁定/冷却状态
@@ -238,6 +368,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 所有 startRunning / stopRunning 都走 sessionQueue：
     /// AVFoundation 不允许在多个线程上同时启停同一个 Session，否则可能直接崩溃
     private func startSessionIfNeeded() {
+        wantsSessionRunning = true
         sessionQueue.async { [weak self] in
             guard let self, let session = self.captureSession, !session.isRunning else { return }
             session.startRunning()
@@ -245,6 +376,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     private func stopSessionIfNeeded() {
+        wantsSessionRunning = false
         sessionQueue.async { [weak self] in
             guard let self, let session = self.captureSession, session.isRunning else { return }
             session.stopRunning()
@@ -273,10 +405,12 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         // （Ws 2026-12-17 反馈两声快门）。解锁只走 resetScan() 显式调用。
         pendingVIN = nil
         pendingVINCount = 0
-        sessionQueue.async { [weak self] in
-            guard let self, let session = self.captureSession else { return }
-            if !session.isRunning {
-                session.startRunning()
+        // 预览暂停期间页面重新出现（弹层关闭等）不要擅自重启取景：
+        // wantsSessionRunning 为 false 时保持停，恢复只走 resetScan()
+        if wantsSessionRunning {
+            startSessionIfNeeded()
+            sessionQueue.async { [weak self] in
+                guard let self, let session = self.captureSession, session.isRunning else { return }
                 // Session 重启会把灯关掉，用户此前开着灯则补回来
                 if self.desiredTorchOn {
                     self.setTorch(on: true)
@@ -342,6 +476,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             let shouldStart = !(self?.hasScanned ?? true)
             self?.scanLock.unlock()
             if shouldStart {
+                self?.wantsSessionRunning = true
                 session.startRunning()
             }
         }
@@ -453,9 +588,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             if applied {
                 self.device = newDevice
                 self.updateMaxPhotoDimensions()
-                self.scanLock.lock()
-                self.hasScanned = false
-                self.scanLock.unlock()
+                // 换镜头不解锁识别：方向未选/预览未关时切镜头若清掉 hasScanned，
+                // 同一个码会再触发一次、重复入库。解锁只走 resetScan()
                 // 换镜头后统一回到 1x 变焦，避免上一颗镜头的放大倍数残留
                 self.applyZoom(1.0, on: newDevice)
                 // 换了镜头后沿用当前对焦方式（手动焦距保持不变）
@@ -522,6 +656,16 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             // 连续自动曝光：条码黑条与白底反差是解码前提，曝光漂移会直接把条码“糊”掉
             if device.isExposureModeSupported(.continuousAutoExposure) {
                 device.exposureMode = .continuousAutoExposure
+            }
+            // 点按对焦留下的对焦点/曝光点一并回中心：只恢复模式不恢复点，
+            // 曝光会一直按上次点按的位置算，换个场景画面就偏亮/偏暗
+            if !isManualFocus {
+                if device.isFocusPointOfInterestSupported {
+                    device.focusPointOfInterest = CGPoint(x: 0.5, y: 0.5)
+                }
+                if device.isExposurePointOfInterestSupported {
+                    device.exposurePointOfInterest = CGPoint(x: 0.5, y: 0.5)
+                }
             }
             device.unlockForConfiguration()
         } catch {
@@ -696,6 +840,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
                 self.onZoomChanged?(self.absoluteZoom)
             }
 
+            self.wantsSessionRunning = true
             session.startRunning()
         }
     }
@@ -796,7 +941,7 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         lastScanTime = Date()
         scanLock.unlock()
 
-        let name = self.visionSymbologyName(best.0.symbology)
+        let name = CodeSymbologyName.vision(best.0.symbology)
         DispatchQueue.main.async { [weak self] in
             self?.onScan?(best.1, name)
         }
@@ -840,35 +985,51 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     /// 否则再补 accurate 三个方向，取分数最高的一条。
     private func recognizeVIN(in scanImage: CGImage) -> (vin: String, score: Int)? {
         let orientations: [CGImagePropertyOrientation] = [.up, .right, .left]
+        // fast 与 accurate 分开记最好结果：accurate 复检读到不同的号时，
+        // fast 的高分不能再把复检结果覆盖掉（旧实现 best 先被复检写入、
+        // 紧接着又被同轮 fast 高分盖回去，复检等于白做）
+        var bestFast: (vin: String, score: Int)?
+        var bestAccurate: (vin: String, score: Int)?
+        func considerFast(_ match: (vin: String, score: Int)) {
+            if bestFast == nil || match.score > bestFast!.score { bestFast = match }
+        }
+        func considerAccurate(_ match: (vin: String, score: Int)) {
+            if bestAccurate == nil || match.score > bestAccurate!.score { bestAccurate = match }
+        }
         // 先走 .fast：钢印字大、笔画实，fast 大多能认出来，速度是 accurate 的 3~5 倍
-        var best: (vin: String, score: Int)?
         for orientation in orientations {
-            if let fast = runVINOCR(on: scanImage, orientation: orientation, level: .fast) {
-                if fast.score >= 16 {
-                    // 校验位对得上也可能是认错两位互相抵消（2026-12-17 实测：
-                    // 标签 LSJEM4095TK077874 被 fast 读成 LSJEM4096TK0T1874，
-                    // 校验位居然也对）。高分结果必须再用 accurate 同方向复核：
-                    // 复核读到不同的号就以复核为准（复核分不够高则继续走下面
-                    // 的 accurate 全方向流程），读不到才用 fast 的结果。
-                    if let verify = runVINOCR(on: scanImage, orientation: orientation, level: .accurate) {
-                        if verify.vin == fast.vin { return fast }
-                        if verify.score >= 16 { return verify }
-                        if best == nil || verify.score > best!.score { best = verify }
-                    } else {
-                        return fast
-                    }
+            guard let fast = runVINOCR(on: scanImage, orientation: orientation, level: .fast) else { continue }
+            if fast.score >= 16 {
+                // 校验位对得上也可能是认错两位互相抵消（2026-12-17 实测：
+                // 标签 LSJEM4095TK077874 被 fast 读成 LSJEM4096TK0T1874，
+                // 校验位居然也对）。高分结果必须再用 accurate 同方向复核：
+                // 复核读到不同的号就以复核为准、丢弃这条 fast，
+                // 复核分不够高则继续走下面的 accurate 全方向流程，读不到才用 fast。
+                if let verify = runVINOCR(on: scanImage, orientation: orientation, level: .accurate) {
+                    if verify.vin == fast.vin { return fast }
+                    considerAccurate(verify)
+                    if verify.score >= 16 { return verify }
+                    continue
                 }
-                if best == nil || fast.score > best!.score { best = fast }
+                return fast
             }
+            considerFast(fast)
         }
-        // fast 只认到低分号，或什么都没认到，补一次 accurate 再比一次
+        // fast 只认到低分号，或复检与 fast 不一致，补 accurate 全方向再比
         for orientation in orientations {
-            if let accurate = runVINOCR(on: scanImage, orientation: orientation, level: .accurate),
-               best == nil || accurate.score > best!.score {
-                best = accurate
+            if let accurate = runVINOCR(on: scanImage, orientation: orientation, level: .accurate) {
+                considerAccurate(accurate)
             }
         }
-        return best
+        // 两边读到不同的号时以 accurate 为准（哪怕分低一些）：
+        // fast 的高分可能正是认错两位、校验位互相抵消的那种
+        if let bestAccurate {
+            if let bestFast, bestFast.vin == bestAccurate.vin {
+                return bestFast.score >= bestAccurate.score ? bestFast : bestAccurate
+            }
+            return bestAccurate
+        }
+        return bestFast
     }
 
     private func runVINOCR(
@@ -949,30 +1110,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         return !twoD.contains { raw.contains($0) }
     }
 
-    /// Vision 码制名映射成中文/常见叫法，和元数据通道的名称保持一致
-    private func visionSymbologyName(_ symbology: VNBarcodeSymbology) -> String {
-        let raw = symbology.rawValue.replacingOccurrences(of: "VNBarcodeSymbology", with: "")
-        switch raw {
-        case "Code128": return "Code 128"
-        case "Code39", "Code39Checksum", "Code39FullASCII", "Code39FullASCIIChecksum": return "Code 39"
-        case "Code93", "Code93i": return "Code 93"
-        case "Codabar": return "Codabar"
-        case "EAN8": return "EAN-8"
-        case "EAN13": return "EAN-13"
-        case "UPCE": return "UPC-E"
-        case "ITF14": return "ITF-14"
-        case "I2of5", "I2of5Checksum": return "Interleaved 2 of 5"
-        case "GS1DataBar": return "GS1 DataBar"
-        case "GS1DataBarExpanded": return "GS1 DataBar Expanded"
-        case "GS1DataBarLimited": return "GS1 DataBar Limited"
-        case "QR": return "QR Code"
-        case "DataMatrix": return "Data Matrix"
-        case "PDF417", "MicroPDF417": return "PDF417"
-        case "Aztec": return "Aztec"
-        default: return "条形码"
-        }
-    }
-
     // MARK: - 扫码回调
     func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
         scanLock.lock()
@@ -985,28 +1122,33 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             return
         }
 
-        guard let object = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
-              let value = object.stringValue else { return }
-
-        // 只在取景框内识别：码面中心落在框外一律当没看到；框还没就绪时也不识别
+        // 遍历全部码：画面里常同时有多个码（框外一个、框内一个），
+        // 只看第一个时框外/被过滤的码会把框内真正要扫的码一直挡住
         guard let region = scanRegionInView else { return }
-        if let layer = previewLayer, let transformed = layer.transformedMetadataObject(for: object) {
-            let center = CGPoint(x: transformed.bounds.midX, y: transformed.bounds.midY)
-            guard region.contains(center) else { return }
-        } else if let rect = metadataScanRect {
-            let center = CGPoint(x: object.bounds.midX, y: object.bounds.midY)
-            guard rect.contains(center) else { return }
-        } else {
-            return
+        var matched: (object: AVMetadataMachineReadableCodeObject, value: String)?
+        for case let object as AVMetadataMachineReadableCodeObject in metadataObjects {
+            guard let value = object.stringValue, !value.isEmpty else { continue }
+            // 只在取景框内识别：码面中心落在框外一律当没看到；框还没就绪时也不识别
+            if let layer = previewLayer, let transformed = layer.transformedMetadataObject(for: object) {
+                let center = CGPoint(x: transformed.bounds.midX, y: transformed.bounds.midY)
+                guard region.contains(center) else { continue }
+            } else if let rect = metadataScanRect {
+                let center = CGPoint(x: object.bounds.midX, y: object.bounds.midY)
+                guard rect.contains(center) else { continue }
+            } else {
+                continue
+            }
+            // 识别范围不符：当作没有识别到，继续看下一个码，不锁定、不回调
+            guard passesRecognitionFilter(value) else { continue }
+            matched = (object, value)
+            break
         }
-
-        // 识别范围不符：当作没有识别到，不锁定、不回调
-        guard passesRecognitionFilter(value) else { return }
+        guard let (object, value) = matched else { return }
 
         hasScanned = true
         lastScanTime = Date()
 
-        let name = symbologyName(object.type)
+        let name = CodeSymbologyName.metadata(object.type)
         // 回调本身在 videoQueue 上，回到主线程再交给 SwiftUI
         DispatchQueue.main.async { [weak self] in
             self?.onScan?(value, name)
@@ -1027,6 +1169,15 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
         isCapturingPhoto = true
         self.pendingWatermarkContent = watermarkContent
+        // 超时看门狗：等对焦最多 1.5 秒 + 夜间多帧融合几秒，10 秒还没回调
+        // 基本就是会话中断/系统没给结果，强制按失败收尾，别把界面锁死
+        captureWatchdog?.cancel()
+        let watchdog = DispatchWorkItem { [weak self] in
+            guard let self, self.isCapturingPhoto else { return }
+            self.failPendingCapture(message: "拍照超时，请重试")
+        }
+        captureWatchdog = watchdog
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: watchdog)
 
         // 识别到车架号那一刻镜头往往还在追焦（连续自动对焦 + 手刚举稳），
         // 立刻拍就是糊的。先对扫码框中心单次对焦（钢印字小、反差低，连续自动
@@ -1146,11 +1297,17 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         if photoOutput.isStillImageStabilizationSupported {
             settings.isAutoStillImageStabilizationEnabled = true
         }
+        activeCaptureID = settings.uniqueID
         photoOutput.capturePhoto(with: settings, delegate: self)
     }
 
     // MARK: - AVCapturePhotoCaptureDelegate
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
+        // 看门狗/中断已收尾的过期照片直接丢弃，别弹到下一单界面上
+        guard photo.resolvedSettings.uniqueID == activeCaptureID else { return }
+        activeCaptureID = nil
+        captureWatchdog?.cancel()
+        captureWatchdog = nil
         isCapturingPhoto = false
         // 照片已拍完，对焦回到连续自动对焦，下一辆车换距离也能对上
         // （手动对焦模式下 applyFocusMode 会保持用户锁定的焦距，不会改动）
@@ -1203,6 +1360,16 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         }
     }
 
+    /// 拍照彻底结束：processing 没回调但这里带了错误（中断等）时按失败收尾；
+    /// processing 已正常处理过的 activeCaptureID 已清空，这里直接忽略，不重复回调
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings, error: Error?) {
+        guard resolvedSettings.uniqueID == activeCaptureID else { return }
+        if let error = error {
+            failPendingCapture(message: "拍照失败: \(error.localizedDescription)")
+        }
+        // 无错误又没走 processing 的极端情况交给看门狗收尾
+    }
+
     // MARK: - 添加水印（时间 + 扫码内容 + 可选位置信息）
     /// 生成带水印的照片。direction 传入「入库 / 出库 / 移库 / 电检 / 维护」时，
     /// 水印里会多出一行项目名，照片本身就是这次操作的凭证
@@ -1245,53 +1412,79 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
 
         // 注意：不要再加描边（.strokeWidth 负值）：描边会吃掉笔画内侧，
         // 中文小字描边后糊成一团，位置行最明显；对比度由下面的深色底框保证
-        let timeAttributes: [NSAttributedString.Key: Any] = [
-            .font: timeFont,
-            .foregroundColor: textColor
-        ]
 
-        let contentAttributes: [NSAttributedString.Key: Any] = [
-            .font: contentFont,
-            .foregroundColor: textColor
-        ]
+        let leftMargin: CGFloat = 16 * layoutScale
+        let bottomMargin: CGFloat = 30 * layoutScale
+        let padding: CGFloat = 12 * textScale
+        let cornerPaddingH: CGFloat = 10 * textScale
+        // 主水印/右下角框能占的最大文字宽：长签名、大字号倍率下先缩字号、再截断，
+        // 不能让文字画出底框甚至画出照片（旧实现按自然宽度撑框，长签名框直接出界）
+        let maxTextWidth = max(size.width - leftMargin * 2 - padding * 2, 40)
+        let maxCornerTextWidth = max(size.width - leftMargin * 2 - cornerPaddingH * 2, 40)
 
-        let locationAttributes: [NSAttributedString.Key: Any] = [
-            .font: locationFont,
-            .foregroundColor: textColor
-        ]
+        /// 单行文字适配到 maxWidth：放得下原样返回；放不下先等比缩字号（最低缩到 55%），
+        /// 还放不下就截尾加省略号。返回绘制用的字符串、实际尺寸和实际字体
+        func fittedText(_ string: String, font: UIFont, maxWidth: CGFloat)
+            -> (text: NSAttributedString, size: CGSize, font: UIFont) {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byTruncatingTail
+            func make(_ value: String, _ useFont: UIFont) -> NSAttributedString {
+                NSAttributedString(string: value, attributes: [
+                    .font: useFont,
+                    .foregroundColor: textColor,
+                    .paragraphStyle: paragraph
+                ])
+            }
+            var useFont = font
+            var value = string
+            var measured = make(value, useFont).size()
+            if measured.width > maxWidth, measured.width > 0 {
+                let shrink = max(maxWidth / measured.width, 0.55)
+                useFont = font.withSize(font.pointSize * shrink)
+                measured = make(value, useFont).size()
+            }
+            while measured.width > maxWidth, value.count > 1 {
+                value = String(value.dropLast())
+                measured = make(value + "…", useFont).size()
+                if measured.width <= maxWidth {
+                    value += "…"
+                    break
+                }
+            }
+            let text = make(value, useFont)
+            let fittedSize = CGSize(width: ceil(min(text.size().width, maxWidth)),
+                                    height: ceil(text.size().height))
+            return (text, fittedSize, useFont)
+        }
 
         // 出入库等项目名：单独一行、加粗，字号略大于内容行
         let directionTitle = (direction ?? "").trimmingCharacters(in: .whitespaces)
         let directionFont = UIFont.systemFont(ofSize: fontSizeSetting.contentFontSize * textScale * 1.25, weight: .bold)
-        let directionAttributes: [NSAttributedString.Key: Any] = [
-            .font: directionFont,
-            .foregroundColor: textColor
-        ]
 
-        let timeText = NSAttributedString(string: timeString, attributes: timeAttributes)
-        let contentText = NSAttributedString(string: truncatedContent, attributes: contentAttributes)
-        let directionText = directionTitle.isEmpty ? nil : NSAttributedString(string: directionTitle, attributes: directionAttributes)
+        let (timeText, timeSize, _) = fittedText(timeString, font: timeFont, maxWidth: maxTextWidth)
+        let (contentText, contentSize, _) = fittedText(truncatedContent, font: contentFont, maxWidth: maxTextWidth)
+        let directionFitted = directionTitle.isEmpty ? nil
+            : fittedText(directionTitle, font: directionFont, maxWidth: maxTextWidth)
+        let directionText = directionFitted?.text
+        let directionSize = directionFitted?.size ?? .zero
 
         // 可选：位置信息水印（与内容水印同字号、同色；手动选的位置优先，否则用自动定位）
         var locationText: NSAttributedString? = nil
+        var locationSize: CGSize = .zero
         if SettingsManager.shared.showLocationInWatermark,
            let address = SettingsManager.shared.watermarkLocationText,
            !address.isEmpty {
             let truncatedAddress = address.count > maxContentLength
                 ? String(address.prefix(maxContentLength)) + "..."
                 : address
-            locationText = NSAttributedString(string: truncatedAddress, attributes: locationAttributes)
+            let fitted = fittedText(truncatedAddress, font: locationFont, maxWidth: maxTextWidth)
+            locationText = fitted.text
+            locationSize = fitted.size
         }
 
         // 手机型号（Ws 要求进水印，右下角单独显示）：与内容行同字号、同色
-        let deviceText = NSAttributedString(string: DeviceModel.displayName, attributes: contentAttributes)
-
-        let maxTextWidth = size.width - 40 * layoutScale
-        let timeSize = timeText.boundingRect(with: CGSize(width: maxTextWidth, height: 40 * textScale), options: .usesLineFragmentOrigin, context: nil).size
-        let contentSize = contentText.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size
-        let directionSize = directionText?.boundingRect(with: CGSize(width: maxTextWidth, height: 34 * textScale), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
-        let locationSize = locationText?.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size ?? .zero
-        let deviceSize = deviceText.boundingRect(with: CGSize(width: maxTextWidth, height: 30 * textScale), options: .usesLineFragmentOrigin, context: nil).size
+        let (deviceText, deviceSize, deviceFont) = fittedText(
+            DeviceModel.displayName, font: contentFont, maxWidth: maxCornerTextWidth)
 
         // 文字签名（设置 → 水印 → 文字签名）：右下角上方（型号在下），所选字体绘制，
         // 字号约内容行 1.35 倍——比内容行略大、与时间行接近，不喧宾夺主
@@ -1299,19 +1492,15 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             .trimmingCharacters(in: .whitespacesAndNewlines)
         var signatureText: NSAttributedString? = nil
         var signatureSize: CGSize = .zero
+        var signatureFontSize: CGFloat = fontSizeSetting.contentFontSize * textScale * 1.35
         if !signatureName.isEmpty {
-            let signatureFont = SettingsManager.shared.signatureFont(
-                size: fontSizeSetting.contentFontSize * textScale * 1.35)
-            signatureText = NSAttributedString(string: signatureName, attributes: [
-                .font: signatureFont,
-                .foregroundColor: textColor
-            ])
-            signatureSize = signatureText!.boundingRect(
-                with: CGSize(width: maxTextWidth, height: 48 * textScale),
-                options: .usesLineFragmentOrigin, context: nil).size
+            let signatureFont = SettingsManager.shared.signatureFont(size: signatureFontSize)
+            let fitted = fittedText(signatureName, font: signatureFont, maxWidth: maxCornerTextWidth)
+            signatureText = fitted.text
+            signatureSize = fitted.size
+            signatureFontSize = fitted.font.pointSize
         }
 
-        let padding: CGFloat = 12 * textScale
         let interItemSpacing: CGFloat = 4 * textScale
         var watermarkHeight = timeSize.height + padding * 2
         if directionText != nil {
@@ -1325,10 +1514,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         }
         let watermarkWidth = max(timeSize.width, max(directionSize.width, max(contentSize.width, locationSize.width))) + padding * 2
 
-        let leftMargin: CGFloat = 16 * layoutScale
-        let bottomMargin: CGFloat = 30 * layoutScale
         let watermarkX = leftMargin
-        let watermarkY = size.height - watermarkHeight - bottomMargin
+        let watermarkY = max(size.height - watermarkHeight - bottomMargin, 0)
         let watermarkRect = CGRect(x: watermarkX, y: watermarkY, width: watermarkWidth, height: watermarkHeight)
 
         // 底框保持半透明（0.45），不挡住后面的照片内容；
@@ -1363,19 +1550,18 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         // 收紧到字号的 1.15 倍，绘制时上移半个差值让字形在行内居中；
         // 内边距也比主水印小（上下 6、左右 10），行距 2，不留多余空白
         let cornerPaddingV: CGFloat = 6 * textScale
-        let cornerPaddingH: CGFloat = 10 * textScale
         let cornerSpacing: CGFloat = 2 * textScale
-        let deviceLineHeight = min(deviceSize.height, contentFont.pointSize * 1.15)
+        let deviceLineHeight = min(deviceSize.height, deviceFont.pointSize * 1.15)
         let signatureLineHeight = signatureText == nil ? 0
-            : min(signatureSize.height, fontSizeSetting.contentFontSize * textScale * 1.35 * 1.15)
+            : min(signatureSize.height, signatureFontSize * 1.15)
         let cornerContentWidth = ceil(max(deviceSize.width, signatureSize.width))
         var cornerHeight = deviceLineHeight + cornerPaddingV * 2
         if signatureText != nil {
             cornerHeight += signatureLineHeight + cornerSpacing
         }
         let cornerWidth = cornerContentWidth + cornerPaddingH * 2
-        let cornerRect = CGRect(x: size.width - cornerWidth - leftMargin,
-                                y: size.height - cornerHeight - bottomMargin,
+        let cornerRect = CGRect(x: max(size.width - cornerWidth - leftMargin, leftMargin),
+                                y: max(size.height - cornerHeight - bottomMargin, 0),
                                 width: cornerWidth, height: cornerHeight)
         context.setFillColor(UIColor.black.withAlphaComponent(0.45).cgColor)
         let cornerPath = UIBezierPath(roundedRect: cornerRect, cornerRadius: 8 * textScale)
@@ -1395,35 +1581,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
                                     y: cornerY - deviceDrawOffset))
 
         return UIGraphicsGetImageFromCurrentImageContext() ?? image
-    }
-
-    // MARK: - 码制名称
-    private func symbologyName(_ type: AVMetadataObject.ObjectType) -> String {
-        // GS1 DataBar 系列（iOS 15+）：相机端已启用，但之前的 switch 没有对应分支，
-        // 会落到 default 显示“未知”，这里补上名称映射
-        if #available(iOS 15.0, *) {
-            switch type {
-            case .gs1DataBar: return "GS1 DataBar"
-            case .gs1DataBarLimited: return "GS1 DataBar Limited"
-            case .gs1DataBarExpanded: return "GS1 DataBar Expanded"
-            default: break
-            }
-        }
-        switch type {
-        case .qr: return "QR Code"
-        case .aztec: return "Aztec"
-        case .pdf417: return "PDF417"
-        case .dataMatrix: return "Data Matrix"
-        case .ean8: return "EAN-8"
-        case .ean13: return "EAN-13"
-        case .upce: return "UPC-E"
-        case .code39, .code39Mod43: return "Code 39"
-        case .code93: return "Code 93"
-        case .code128: return "Code 128"
-        case .interleaved2of5: return "Interleaved 2 of 5"
-        case .itf14: return "ITF14"
-        default: return "未知"
-        }
     }
 
     override func viewDidLayoutSubviews() {
@@ -1538,6 +1695,8 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         )
         lastTapFocusPoint = focusPoint
         lastTapFocusTime = Date()
+        tapFocusGeneration += 1
+        let tapGeneration = tapFocusGeneration
 
         do {
             try device.lockForConfiguration()
@@ -1547,17 +1706,6 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             if device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus) {
                 device.focusPointOfInterest = focusPoint
                 device.focusMode = .autoFocus
-
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak device] in
-                    guard let device = device else { return }
-                    do {
-                        try device.lockForConfiguration()
-                        if device.isFocusModeSupported(.continuousAutoFocus) {
-                            device.focusMode = .continuousAutoFocus
-                        }
-                        device.unlockForConfiguration()
-                    } catch {}
-                }
             } else if device.isFocusModeSupported(.continuousAutoFocus) {
                 // 设备不支持指定点对焦（例如部分固定焦点机型）时至少触发一次连续对焦
                 device.focusMode = .continuousAutoFocus
@@ -1569,6 +1717,15 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             }
         } catch {
             dlog("对焦失败: \(error.localizedDescription)")
+        }
+
+        // 0.5 秒后对焦/曝光一起恢复连续自动 + 中心点：旧实现只恢复对焦模式，
+        // 曝光点一直残留在点按位置，换场景画面偏亮/偏暗。
+        // 期间又点了新位置（代次变了）或已开始拍照（拍照结束会统一恢复）则不抢着改
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, self.tapFocusGeneration == tapGeneration, !self.isCapturingPhoto,
+                  !self.isManualFocus, let device = self.device else { return }
+            self.applyFocusMode(on: device)
         }
     }
 
