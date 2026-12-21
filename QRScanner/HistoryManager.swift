@@ -18,8 +18,6 @@ class HistoryManager: ObservableObject {
     @Published var records: [ScanRecord] = []
 
     private lazy var store = RecordStore.shared
-    /// 后台读库是否已完成（历史页可据此显示骨架，不需要阻塞首屏）
-    private(set) var didFinishFirstLoad = false
 
     private init() {
         // 首屏不等数据库：读库 + 旧数据迁移全部放后台，读完一次性刷新
@@ -28,7 +26,6 @@ class HistoryManager: ObservableObject {
             let loaded = self.loadRecordsFromStore()
             DispatchQueue.main.async {
                 self.mergeLoadedRecords(loaded)
-                self.didFinishFirstLoad = true
             }
         }
     }
@@ -139,29 +136,48 @@ class HistoryManager: ObservableObject {
         }
     }
 
-    /// 批量导入（来自备份文件恢复）。
+    /// 批量导入（来自备份文件恢复），大备份不卡主线程：
+    /// 去重合并 + 写库在后台做，records 只在主线程一次性发布；
+    /// 导入期间新扫的记录按 id 并回来，不会被覆盖。
     /// 去重口径：内容 + 方向都相同才视为重复；保留原有时间。
-    @discardableResult
-    func importRecords(_ incoming: [ScanRecord]) -> (added: Int, duplicates: Int) {
-        var added = 0
-        var duplicates = 0
-        var merged = records
-        // 用集合判重：原来是逐条线性扫描，导入几千条会明显卡住
-        var seen = Set<String>()
-        for item in merged { seen.insert("\(item.content)|\(item.direction?.rawValue ?? "")") }
-        for item in incoming {
-            let key = "\(item.content)|\(item.direction?.rawValue ?? "")"
-            if !seen.insert(key).inserted {
-                duplicates += 1
-                continue
+    func importRecordsAsync(_ incoming: [ScanRecord],
+                            completion: @escaping (_ added: Int, _ duplicates: Int) -> Void) {
+        // 先回主线程拿 records 快照，再去后台合并，避免后台读 @Published 与主线程写撞车
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { completion(0, incoming.count); return }
+            let snapshot = self.records
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard let self else {
+                    DispatchQueue.main.async { completion(0, incoming.count) }
+                    return
+                }
+                var duplicates = 0
+                var addedRecords: [ScanRecord] = []
+                // 用集合判重：逐条线性扫描导入几千条会明显卡住
+                var seen = Set<String>()
+                for item in snapshot { seen.insert("\(item.content)|\(item.direction?.rawValue ?? "")") }
+                for item in incoming {
+                    let key = "\(item.content)|\(item.direction?.rawValue ?? "")"
+                    if !seen.insert(key).inserted {
+                        duplicates += 1
+                        continue
+                    }
+                    addedRecords.append(item)
+                }
+                if !addedRecords.isEmpty {
+                    self.store.insertBatch(addedRecords)
+                }
+                DispatchQueue.main.async {
+                    if !addedRecords.isEmpty {
+                        let existing = Set(self.records.map { $0.id })
+                        var merged = self.records
+                        merged.append(contentsOf: addedRecords.filter { !existing.contains($0.id) })
+                        merged.sort { $0.timestamp > $1.timestamp }
+                        self.records = merged
+                    }
+                    completion(addedRecords.count, duplicates)
+                }
             }
-            merged.append(item)
-            added += 1
-            store.insert(item)
         }
-        guard added > 0 else { return (0, duplicates) }
-        merged.sort { $0.timestamp > $1.timestamp }
-        records = merged
-        return (added, duplicates)
     }
 }
