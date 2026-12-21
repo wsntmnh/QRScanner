@@ -126,6 +126,26 @@ final class RecordStore {
         return sqlite3_step(stmt) == SQLITE_DONE
     }
 
+    /// 批量插入（备份导入用）：一个事务写完，避免逐条 queue.sync + 逐条提交，
+    /// 几千条导入时主线程/写队列都不会被拖住
+    func insertBatch(_ records: [ScanRecord]) {
+        guard !records.isEmpty else { return }
+        queue.sync {
+            guard self.db != nil else { return }
+            guard self.execOK("BEGIN IMMEDIATE;") else { return }
+            var ok = true
+            for record in records where ok {
+                ok = self.insertSync(record)
+            }
+            if ok {
+                ok = self.execOK("COMMIT;")
+            }
+            if !ok {
+                self.exec("ROLLBACK;")
+            }
+        }
+    }
+
     func updateDirection(id: UUID, direction: ScanRecord.VINDirection?) {
         queue.sync {
             guard let db = self.db else { return }
