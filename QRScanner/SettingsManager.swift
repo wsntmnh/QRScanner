@@ -30,6 +30,7 @@ class SettingsManager: ObservableObject {
     private let manualPhotoVINKey = "manual_photo_vin_enabled"
     private let watermarkSignatureTextKey = "watermark_signature_text"
     private let watermarkSignatureFontKey = "watermark_signature_font"
+    private let scanCopyOnlyKey = "scan_copy_only"
     
     // MARK: 水印文字颜色选项
     enum WatermarkColor: String, CaseIterable, Identifiable {
@@ -201,6 +202,14 @@ class SettingsManager: ObservableObject {
         }
     }
 
+    /// 只复制车架号：开 = 扫描识别成功后只复制到剪贴板，不入库、不拍照、不弹方向选择；
+    /// 关 = 现有流程（入库 + 方向选择 + 拍照）。默认关。
+    @Published var scanCopyOnly: Bool {
+        didSet {
+            UserDefaults.standard.set(scanCopyOnly, forKey: scanCopyOnlyKey)
+        }
+    }
+
     /// 手动拍照：开 = 从剪贴板取车架号，确认后水印里带上；关 = 直接拍照，不读剪贴板
     @Published var manualPhotoVIN: Bool {
         didSet {
@@ -285,7 +294,7 @@ class SettingsManager: ObservableObject {
         [autoSavePhotoKey, photoQualityKey, watermarkFontSizeKey,
          showLocationInWatermarkKey, customLocationTextKey, watermarkColorKey, watermarkFontScaleKey,
          watermarkCustomColorKey, recognizeAnyCodeKey, scanGlassTransparencyKey, flashModeKey,
-         manualPhotoVINKey, watermarkSignatureTextKey, watermarkSignatureFontKey]
+         manualPhotoVINKey, watermarkSignatureTextKey, watermarkSignatureFontKey, scanCopyOnlyKey]
     }
 
     /// 导出成「类型前缀 + 值」的字符串字典，方便塞进 JSON 快照
@@ -343,6 +352,7 @@ class SettingsManager: ObservableObject {
         let defaults = UserDefaults.standard
         autoSavePhoto = defaults.bool(forKey: autoSavePhotoKey)
         manualPhotoVIN = defaults.object(forKey: manualPhotoVINKey) as? Bool ?? true
+        scanCopyOnly = defaults.object(forKey: scanCopyOnlyKey) as? Bool ?? false
         recognizeAnyCode = defaults.object(forKey: recognizeAnyCodeKey) as? Bool ?? true
         scanGlassTransparency = min(max(defaults.object(forKey: scanGlassTransparencyKey) as? Double ?? 0.4, 0), 1)
         showLocationInWatermark = defaults.object(forKey: showLocationInWatermarkKey) as? Bool ?? false
@@ -405,6 +415,7 @@ class SettingsManager: ObservableObject {
     private init() {
         self.autoSavePhoto = UserDefaults.standard.bool(forKey: autoSavePhotoKey)
         self.manualPhotoVIN = UserDefaults.standard.object(forKey: manualPhotoVINKey) as? Bool ?? true
+        self.scanCopyOnly = UserDefaults.standard.object(forKey: scanCopyOnlyKey) as? Bool ?? false
         self.recognizeAnyCode = UserDefaults.standard.object(forKey: recognizeAnyCodeKey) as? Bool ?? true
         self.scanGlassTransparency = UserDefaults.standard.object(forKey: scanGlassTransparencyKey) as? Double ?? 0.4
         
