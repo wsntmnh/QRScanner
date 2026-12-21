@@ -15,7 +15,6 @@ struct HistoryView: View {
     @State private var showClearConfirm = false
     @State private var copiedId: UUID?
     @State private var searchText = ""
-    @State private var isSearching = false
 
     private var filteredRecords: [ScanRecord] {
         historyManager.searchRecords(query: searchText)
@@ -27,7 +26,7 @@ struct HistoryView: View {
                 Color(.systemGroupedBackground).ignoresSafeArea()
 
                 VStack(spacing: 0) {
-                    SearchBar(text: $searchText, isSearching: $isSearching)
+                    SearchBar(text: $searchText)
                         .padding(.horizontal)
                         .padding(.top, 8)
                         .padding(.bottom, 8)
@@ -95,7 +94,6 @@ struct HistoryView: View {
 
 struct SearchBar: UIViewRepresentable {
     @Binding var text: String
-    @Binding var isSearching: Bool
 
     func makeUIView(context: Context) -> UISearchBar {
         let searchBar = UISearchBar()
@@ -129,14 +127,6 @@ struct SearchBar: UIViewRepresentable {
 
         func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
             parent.text = searchText
-        }
-
-        func searchBarTextDidBeginEditing(_ searchBar: UISearchBar) {
-            parent.isSearching = true
-        }
-
-        func searchBarTextDidEndEditing(_ searchBar: UISearchBar) {
-            parent.isSearching = false
         }
 
         func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
@@ -509,6 +499,8 @@ struct DataExportView: View {
     @State private var importPassword = ""
     /// 等密码的加密备份数据（用户输完密码后拿它解密导入）
     @State private var pendingImportData: Data?
+    /// 备份导入进行中（后台解密/解析/写库）：按钮禁用并显示导入中，别让用户重复点
+    @State private var isImportingBackup = false
     /// 备份相关弹层统一走一个 sheet，挂在下面的导出按钮上：弹层必须有真实的行视图做宿主，
     /// 挂在 Group 上会被 List 拍平，点了只改状态、弹层一直出不来（之前“导入没反应”就是这个）
     private enum BackupSheet: Identifiable {
@@ -699,34 +691,59 @@ struct DataExportView: View {
         }
     }
 
-    /// 导入备份文件：读取 →（加密的先解密）→ 合并 → 提示结果
+    /// 导入备份文件：读取 →（加密的先解密）→ 合并 → 提示结果。
+    /// 读文件/解密/解析/写库全在后台，大备份导入时界面不卡死
     private func handleImport(_ url: URL) {
-        guard let data = try? Data(contentsOf: url) else {
-            importMessage = "文件读取失败，请确认选中的是本 App 导出的备份"
-            showImportAlert = true
-            return
-        }
-        if BackupCrypto.isEncrypted(data) {
-            // 加密备份：先试钥匙串里的密码
-            if let password = BackupPasswordStore.password,
-               let outcome = backup.importEncryptedBackupData(data, password: password) {
-                loadBrands()
-                importMessage = "导入完成：新增 \(outcome.added) 条记录、\(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置；备份文件共 \(outcome.total) 条"
-                showImportAlert = true
-                return
+        guard !isImportingBackup else { return }
+        isImportingBackup = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let data = try? Data(contentsOf: url)
+            DispatchQueue.main.async {
+                guard let data else {
+                    isImportingBackup = false
+                    importMessage = "文件读取失败，请确认选中的是本 App 导出的备份"
+                    showImportAlert = true
+                    return
+                }
+                if BackupCrypto.isEncrypted(data) {
+                    // 加密备份：先试钥匙串里的密码
+                    if let password = BackupPasswordStore.password {
+                        backup.importBackupDataAsync(data, password: password) { outcome in
+                            isImportingBackup = false
+                            if let outcome {
+                                finishImport(outcome)
+                            } else {
+                                // 钥匙串密码不对，让用户输入
+                                pendingImportData = data
+                                importPassword = ""
+                                showImportPasswordAlert = true
+                            }
+                        }
+                        return
+                    }
+                    isImportingBackup = false
+                    pendingImportData = data
+                    importPassword = ""
+                    showImportPasswordAlert = true
+                    return
+                }
+                backup.importBackupDataAsync(data, password: nil) { outcome in
+                    isImportingBackup = false
+                    if let outcome {
+                        finishImport(outcome)
+                    } else {
+                        importMessage = "这个文件不是本 App 的备份格式"
+                        showImportAlert = true
+                    }
+                }
             }
-            // 钥匙串里没有密码，或密码不对，让用户输入
-            pendingImportData = data
-            importPassword = ""
-            showImportPasswordAlert = true
-            return
         }
-        if let outcome = backup.importBackupData(data) {
-            loadBrands()
-            importMessage = "导入完成：新增 \(outcome.added) 条记录、\(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置；备份文件共 \(outcome.total) 条"
-        } else {
-            importMessage = "这个文件不是本 App 的备份格式"
-        }
+    }
+
+    private func finishImport(_ outcome: BackupFileManager.ImportOutcome) {
+        loadBrands()
+        importTitle = "导入结果"
+        importMessage = "导入完成：新增 \(outcome.added) 条记录、\(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置；备份文件共 \(outcome.total) 条"
         showImportAlert = true
     }
 
@@ -781,21 +798,24 @@ struct DataExportView: View {
     }
 
     /// 用户输完导入密码：解密成功就导入，并把密码存进钥匙串（下次不用再输）；
-    /// 解密失败就是密码不对。
+    /// 解密失败就是密码不对。解密/导入在后台，不卡界面
     private func submitImportPassword() {
-        guard let data = pendingImportData else { return }
+        guard let data = pendingImportData, !isImportingBackup else { return }
         let password = importPassword
         importPassword = ""
-        if let outcome = backup.importEncryptedBackupData(data, password: password) {
-            BackupPasswordStore.save(password)
-            backupPasswordSet = true
-            pendingImportData = nil
-            loadBrands()
-            importMessage = "导入完成：新增 \(outcome.added) 条记录、\(outcome.brands) 个品牌前缀、\(outcome.settings) 项设置；备份文件共 \(outcome.total) 条"
-        } else {
-            importMessage = "密码不正确，这个备份打不开"
+        isImportingBackup = true
+        backup.importBackupDataAsync(data, password: password) { outcome in
+            isImportingBackup = false
+            if let outcome {
+                BackupPasswordStore.save(password)
+                backupPasswordSet = true
+                pendingImportData = nil
+                finishImport(outcome)
+            } else {
+                importMessage = "密码不正确，这个备份打不开"
+                showImportAlert = true
+            }
         }
-        showImportAlert = true
     }
 
     private func persistBrands() {
@@ -1042,8 +1062,16 @@ struct DataExportView: View {
                 Button {
                     backupSheet = .picker
                 } label: {
-                    Label("导入备份文件", systemImage: "square.and.arrow.down")
+                    if isImportingBackup {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("正在导入备份…")
+                        }
+                    } else {
+                        Label("导入备份文件", systemImage: "square.and.arrow.down")
+                    }
                 }
+                .disabled(isImportingBackup)
 
                 Button {
                     newPassword = ""
