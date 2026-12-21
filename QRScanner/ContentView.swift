@@ -92,8 +92,6 @@ struct ContentView: View {
     @State private var bootCheckWork: DispatchWorkItem?
     /// 当前预览是否来自手动拍照：是才在点「保存到相册」后走剪贴板车架号确认
     @State private var manualPhotoPreview = false
-    /// 「只复制车架号」提示的代次：连扫时旧定时器不许收起新提示/提前解锁
-    @State private var copyOnlyNoticeGeneration = 0
 
     var body: some View {
         ZStack {
@@ -333,7 +331,7 @@ struct ContentView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.25), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
-                    } else if settings.autoSavePhoto && !settings.scanCopyOnly && lastScanSource == .camera {
+                    } else if settings.autoSavePhoto && lastScanSource == .camera {
                         Text("正在拍照...")
                             .font(.system(size: 13))
                             .foregroundColor(.white.opacity(0.8))
@@ -960,11 +958,10 @@ struct ContentView: View {
             return
         }
 
-        // 只复制车架号：识别成功只复制到剪贴板，不入库、不拍照、不弹方向选择；
-        // 重复扫同一车架号也照样复制并提示（不走下面的去重拦截）
+        // 扫描后复制车架号：识别成功先把车架号复制到剪贴板，
+        // 扫描数据记录照常保存，下面的方向选择/入库/拍照流程完全不变
         if settings.scanCopyOnly {
-            copyOnlyScanResult(normalized, source: source)
-            return
+            UIPasteboard.general.string = ScanRecord.vinInText(normalized) ?? normalized
         }
 
         // 同样的数据只记一次：相机几秒内反复上报同一条 → 直接跳过
@@ -986,37 +983,6 @@ struct ContentView: View {
         }
 
         finishScan(result: normalized, symbology: symbology, source: source, direction: nil)
-    }
-
-    /// 只复制车架号模式的识别成功处理：复制 + 提示，提示收起后解锁可连续扫。
-    /// 识别确认规则（校验位、OCR 两帧确认、条码优先）都在相机层，未改动；
-    /// 这里不写记录、不拍照、不设待选方向。提示期间保持锁定，避免同一码
-    /// 在提示还没收起时反复触发；解锁后相机层 1.5 秒冷却仍在，重复扫同一
-    /// 车架号会再次复制并提示。
-    private func copyOnlyScanResult(_ text: String, source: ScanRecord.ScanSource) {
-        lastScanSource = source
-        scanThumb = nil
-        UIPasteboard.general.string = text
-        successMessage = text
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        if source == .camera {
-            withAnimation { scanFlash = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
-                withAnimation { scanFlash = false }
-            }
-        }
-        copyOnlyNoticeGeneration += 1
-        let generation = copyOnlyNoticeGeneration
-        withAnimation { showSuccess = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-            guard generation == copyOnlyNoticeGeneration else { return }
-            withAnimation { showSuccess = false }
-            if source == .camera {
-                scannerController?.resetScan()
-            } else {
-                resumeScanningIfSafe()
-            }
-        }
     }
 
     /// 选定入库/出库后回填到已保存的记录上，再看照片预览
@@ -1112,7 +1078,10 @@ struct ContentView: View {
         }
 
         let recordID = HistoryManager.shared.addRecord(content: result, source: source, symbology: symbology, direction: direction)
-        UIPasteboard.general.string = result
+        // 开关打开时剪贴板里是纯车架号（扫码内容里嵌着车架号时只取车架号那段）
+        UIPasteboard.general.string = settings.scanCopyOnly
+            ? (ScanRecord.vinInText(result) ?? result)
+            : result
 
         successMessage = result
 
@@ -1587,10 +1556,9 @@ struct ContentView: View {
             resumeScanningIfSafe()
             return
         }
-        // 只复制车架号：相册识别同样只复制，不入库
+        // 扫描后复制车架号：相册识别同样先复制车架号，记录照常保存
         if settings.scanCopyOnly {
-            copyOnlyScanResult(normalized, source: source)
-            return
+            UIPasteboard.general.string = normalized
         }
         scanThumb = image
 
@@ -1789,12 +1757,12 @@ struct SettingsView: View {
                     settings.recognizeAnyCode ? "二维码、条形码都识别" : "仅识别 L 开头 17 位车架号")
             }
             Toggle(isOn: $settings.scanCopyOnly) {
-                row("只复制车架号", "扫描后只复制到剪贴板，不入库不拍照")
+                row("扫描后复制车架号", "识别成功自动复制车架号到剪贴板，记录照常保存")
             }
         } header: {
             Text("识别规则")
         } footer: {
-            Text("关闭「识别任意二维码」后只识别以 L 开头的 17 位车架号，其他码静默忽略，不弹结果、不自动拍照。打开「只复制车架号」后，识别成功只复制到剪贴板并提示，不弹方向选择，可连续扫，重复扫同一车架号也会再次复制。")
+            Text("关闭「识别任意二维码」后只识别以 L 开头的 17 位车架号，其他码静默忽略，不弹结果、不自动拍照。打开「扫描后复制车架号」后，识别成功自动把车架号复制到剪贴板，扫描数据记录照常保存，方向选择和拍照照常。")
         }
 
         Section {
