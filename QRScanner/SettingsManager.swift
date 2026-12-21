@@ -202,8 +202,8 @@ class SettingsManager: ObservableObject {
         }
     }
 
-    /// 只复制车架号：开 = 扫描识别成功后只复制到剪贴板，不入库、不拍照、不弹方向选择；
-    /// 关 = 现有流程（入库 + 方向选择 + 拍照）。默认关。
+    /// 扫描后复制车架号：开 = 识别成功自动把车架号复制到剪贴板，
+    /// 扫描数据记录照常保存，方向选择/拍照按现有设置照常走；关 = 现有流程。默认关。
     @Published var scanCopyOnly: Bool {
         didSet {
             UserDefaults.standard.set(scanCopyOnly, forKey: scanCopyOnlyKey)
