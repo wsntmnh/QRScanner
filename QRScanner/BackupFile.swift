@@ -59,20 +59,35 @@ final class BackupFileManager {
 
     // MARK: - 导入
 
-    /// 用密码解密加密备份再导入。密码不对或文件损坏返回 nil。
-    func importEncryptedBackupData(_ data: Data, password: String) -> (added: Int, brands: Int, settings: Int, total: Int)? {
-        guard let jsonData = BackupCrypto.decrypt(data, password: password) else { return nil }
-        return importBackupData(jsonData)
-    }
+    typealias ImportOutcome = (added: Int, brands: Int, settings: Int, total: Int)
 
-    /// 从备份文件恢复：记录去重合并、品牌只补缺、设置覆盖。
-    /// 只处理明文 JSON（旧备份）；加密备份先走 importEncryptedBackupData 解密。
-    func importBackupData(_ data: Data) -> (added: Int, brands: Int, settings: Int, total: Int)? {
-        guard let snapshot = decode(data) else { return nil }
-        let outcome = HistoryManager.shared.importRecords(snapshot.records)
-        let brands = mergeBrands(snapshot.brands)
-        let settings = restoreSettings(snapshot.settings)
-        return (outcome.added, brands, settings, snapshot.records.count)
+    /// 导入备份（大文件不卡主线程）：解密（PBKDF2 很吃 CPU）+ JSON 解析 + 品牌合并
+    /// 在后台做，记录合并写库走 HistoryManager 的后台批量导入，
+    /// 设置恢复和结果回调回主线程。password 为 nil 时按明文 JSON 处理；
+    /// 密码不对/文件损坏回调 nil。
+    func importBackupDataAsync(_ data: Data, password: String?,
+                               completion: @escaping (ImportOutcome?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            let jsonData: Data?
+            if let password {
+                jsonData = BackupCrypto.decrypt(data, password: password)
+            } else {
+                jsonData = data
+            }
+            guard let jsonData, let snapshot = self.decode(jsonData) else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            let brands = self.mergeBrands(snapshot.brands)
+            HistoryManager.shared.importRecordsAsync(snapshot.records) { added, _ in
+                let settings = self.restoreSettings(snapshot.settings)
+                completion((added, brands, settings, snapshot.records.count))
+            }
+        }
     }
 
     // MARK: - 内部
