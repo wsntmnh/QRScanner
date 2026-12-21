@@ -103,12 +103,6 @@ class SettingsManager: ObservableObject {
             }
         }
         
-        /// ✅ 是否开启锐化提升画面清晰度：缩放会把字磨虚，低/中档缩得最多，
-        /// 最需要锐化补回来，所以全部档位都开
-        var enableSharpen: Bool {
-            return true
-        }
-        
         var description: String {
             switch self {
             case .low: return "低清晰度，最长边1280像素（采集仍保持720p，不影响扫码）"
@@ -448,9 +442,8 @@ class SettingsManager: ObservableObject {
         let quality = photoQuality
         var resultImg = scaleImage(image, maxSide: quality.maxOutputPixelSide)
         
-        if quality.enableSharpen {
-            resultImg = sharpenImage(resultImg, radius:0.8, sharpness:0.35)
-        }
+        // 全部档位都锐化：缩放会把字磨虚，低/中档缩得最多，最需要锐化补回来
+        resultImg = sharpenImage(resultImg, radius: 0.8, sharpness: 0.35)
         return resultImg
     }
     
