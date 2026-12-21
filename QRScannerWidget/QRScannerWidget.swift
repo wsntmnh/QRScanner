@@ -2,7 +2,7 @@
 //  QRScannerWidget.swift
 //  QRScannerWidget
 //
-//  小组件：桌面小组件（iOS 18+），点一下就打开扫码识别，不经过快捷指令。
+//  小组件：桌面小组件（iOS 17+，与主 App 一致），点一下就打开扫码识别，不经过快捷指令。
 //  控制中心控件已在 2.9.8 删除（见 WIDGET-2.9.3.md），只留桌面小组件。
 //
 //  打开方式：共享 framework 里的 OpenScannerIntent（QRScannerIntents）。
@@ -71,5 +71,7 @@ struct ScannerHomeView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .buttonStyle(.plain)
+        // iOS 17 小组件需要声明容器背景，否则系统背景/边距不正常
+        .containerBackground(.background, for: .widget)
     }
 }
