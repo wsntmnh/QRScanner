@@ -80,6 +80,8 @@ struct ContentView: View {
         case scanDirection
         /// 手动拍照：拍完进预览，保存时可确认剪贴板车架号
         case manual
+        /// 复制模式 + 自动拍照：拍完不弹方向选择/预览，水印照片直接存相册后解锁连扫
+        case copyAutoSave
     }
     @State private var photoCapturePurpose: PhotoCapturePurpose = .none
     /// 方向已选完/已取消、但照片还在拍：照片回来时按已解决处理（解锁或进预览），不重开选择
@@ -92,6 +94,11 @@ struct ContentView: View {
     @State private var bootCheckWork: DispatchWorkItem?
     /// 当前预览是否来自手动拍照：是才在点「保存到相册」后走剪贴板车架号确认
     @State private var manualPhotoPreview = false
+    /// 复制模式的短暂提示（不遮挡取景、不用点掉，方便连扫下一辆）
+    @State private var copyToastMessage: String?
+    /// 提示隐藏与解锁各用一个代次：照片保存失败的迟到提示不能顶掉下一单的解锁定时器
+    @State private var copyToastGeneration = 0
+    @State private var copyUnlockGeneration = 0
 
     var body: some View {
         ZStack {
@@ -500,6 +507,32 @@ struct ContentView: View {
                 .transition(.opacity)
             }
 
+            // 复制模式短暂提示：顶部小条，不遮挡取景、不用点掉
+            if let toast = copyToastMessage {
+                VStack {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(.green)
+                        Text(toast)
+                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 38)
+                    .background(Capsule().fill(Color.black.opacity(0.78)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.2), lineWidth: 0.8))
+                    .padding(.horizontal, 24)
+                    Spacer()
+                }
+                .padding(.top, 64)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+                .zIndex(800)
+            }
+
             // 启动兜底：相机没起来时给出明确原因与「重新初始化」按钮
             if showBootFallback {
                 VStack(spacing: 16) {
@@ -769,6 +802,28 @@ struct ContentView: View {
         scannerController?.resetScan()
     }
 
+    /// 复制模式短暂提示：显示约 1.4 秒自动消失，不用点掉。
+    /// unlockAfter 为 true 时提示期间保持锁定（给用户把手机移到下一辆的时间，
+    /// 否则同一辆还在框内会立刻再触发去重提示），约 1.2 秒后安全解锁连扫；
+    /// 弹层开着时不解锁，弹层关闭走 resumeScanningIfSafe 时再解锁。
+    private func showCopyToast(_ message: String, unlockAfter: Bool) {
+        copyToastGeneration += 1
+        let toastGeneration = copyToastGeneration
+        withAnimation { copyToastMessage = message }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+            guard copyToastGeneration == toastGeneration else { return }
+            withAnimation { copyToastMessage = nil }
+        }
+        if unlockAfter {
+            copyUnlockGeneration += 1
+            let unlockGeneration = copyUnlockGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                guard copyUnlockGeneration == unlockGeneration else { return }
+                resumeScanningIfSafe()
+            }
+        }
+    }
+
     // MARK: - 变焦
     /// 物理镜头档位（从 "0.5x" / "1x" / "5x" 解析）
     private var lensStops: [CGFloat] {
@@ -985,8 +1040,8 @@ struct ContentView: View {
             return
         }
 
-        // 扫描后复制车架号：识别成功先把车架号复制到剪贴板，
-        // 扫描数据记录照常保存，下面的方向选择/入库/拍照流程完全不变
+        // 扫描后复制车架号：识别成功先把车架号复制到剪贴板；
+        // 记录自动保存不记方向，不弹方向选择/照片预览，短暂提示后连扫（见 finishScan）
         if settings.scanCopyOnly {
             UIPasteboard.general.string = ScanRecord.vinInText(normalized) ?? normalized
         }
@@ -994,10 +1049,17 @@ struct ContentView: View {
         // 同样的数据只记一次：相机几秒内反复上报同一条 → 直接跳过
         if source == .camera, HistoryManager.shared.hasRecentRecord(content: normalized, within: 5) {
             // 不重复入库，但把内容照旧复制到剪贴板，方便直接粘贴使用
-            UIPasteboard.general.string = normalized
+            UIPasteboard.general.string = settings.scanCopyOnly
+                ? (ScanRecord.vinInText(normalized) ?? normalized)
+                : normalized
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
-            showError(message: "刚记录过，未重复添加（已复制到剪贴板）")
-            scannerController?.resetScan()
+            if settings.scanCopyOnly {
+                // 复制模式不弹方向框、也不用模态提示打断连扫：短暂提示后解锁
+                showCopyToast("刚记录过，未重复添加（已复制）", unlockAfter: true)
+            } else {
+                showError(message: "刚记录过，未重复添加（已复制到剪贴板）")
+                scannerController?.resetScan()
+            }
             return
         }
         // 相册导入：5 分钟内记过完全相同的内容就不再新增（超过 5 分钟允许再录入）
@@ -1083,6 +1145,10 @@ struct ContentView: View {
             discardArrivingPhoto = false
             resolvedDirectionTitle = chosenTitle
             resolvedDirectionContent = contentForWatermark
+        case .copyAutoSave:
+            // 复制模式不弹方向选择，正常走不到这里；照片回来时自行存相册并解锁，
+            // 这里不能提前解锁，否则下一单拍照会被正在拍的这张顶掉
+            break
         case .manual, .none:
             // 照片已回来（缩略图模式）或拍照已失败：选完方向立刻解锁，
             // 旧实现这里不解锁，非自动拍照选完方向后扫码锁死、只能杀 App
@@ -1114,6 +1180,11 @@ struct ContentView: View {
 
         // 相册识别不触发拍照
         if source == .photoLibrary {
+            if settings.scanCopyOnly {
+                showCopyToast("已复制 \(ScanRecord.vinInText(result) ?? result)", unlockAfter: false)
+                resumeScanningIfSafe()
+                return
+            }
             withAnimation {
                 showSuccess = true
             }
@@ -1122,6 +1193,24 @@ struct ContentView: View {
                     showSuccess = false
                 }
                 resumeScanningIfSafe()
+            }
+            return
+        }
+
+        // 复制模式：记录已自动保存（不记方向，同「跳过，不记录方向」），
+        // 车架号已复制；不弹方向选择、不弹照片预览，短暂提示后直接连扫下一辆。
+        // 自动拍照开着时照片照常拍，拍完水印照片直接存相册（见 handlePhotoCaptured），
+        // 拍照期间保持锁定，照片回来再解锁，避免下一单拍照被这张顶掉；
+        // 自动拍照关着时不拍照（方向框的缩略图也用不上了），提示后解锁。
+        if settings.scanCopyOnly {
+            if settings.autoSavePhoto {
+                photoCapturePurpose = .copyAutoSave
+                directionResolvedWhileCapturing = false
+                discardArrivingPhoto = false
+                showCopyToast("已复制 \(ScanRecord.vinInText(result) ?? result)", unlockAfter: false)
+                scannerController?.capturePhoto(watermarkContent: result)
+            } else {
+                showCopyToast("已复制 \(ScanRecord.vinInText(result) ?? result)", unlockAfter: true)
             }
             return
         }
@@ -1246,6 +1335,19 @@ struct ContentView: View {
                 showSuccess = false
                 showDirectionPicker = true
             }
+        case .copyAutoSave:
+            // 复制模式自动拍照：不弹方向选择/预览，水印照片直接存相册后解锁连扫。
+            // EXIF 元数据先快照再解锁，免得下一单拍照把这张的拍摄信息顶掉
+            scanThumb = image
+            pendingRawPhoto = nil
+            let metadata = scannerController?.lastPhotoMetadata ?? [:]
+            let diagnostic = scannerController?.lastCaptureDiagnostic ?? ""
+            savePhotoToLibrary(image: image, metadata: metadata, diagnostic: diagnostic) { success, message in
+                if !success {
+                    showCopyToast("已复制，照片保存失败\(message.map { "：\($0)" } ?? "")", unlockAfter: false)
+                }
+            }
+            resumeScanningIfSafe()
         case .manual:
             scanThumb = image
             pendingRawPhoto = scannerController?.lastProcessedJPEG
@@ -1310,6 +1412,13 @@ struct ContentView: View {
             pendingRawPhoto = nil
             withAnimation { showDirectionPicker = true }
             showError(message: message)
+        case .copyAutoSave:
+            // 记录已保存、车架号已复制，只是照片没拍成：短暂提示后解锁连扫，不弹框打断
+            directionResolvedWhileCapturing = false
+            discardArrivingPhoto = false
+            pendingRawPhoto = nil
+            showCopyToast("已复制，照片未拍成", unlockAfter: false)
+            resumeScanningIfSafe()
         case .manual:
             withAnimation {
                 showSuccess = false
@@ -1405,13 +1514,28 @@ struct ContentView: View {
     // MARK: - 保存预览照片
     private func savePreviewPhoto(image: UIImage) {
         isSavingPhoto = true
+        savePhotoToLibrary(image: image,
+                           metadata: scannerController?.lastPhotoMetadata ?? [:],
+                           diagnostic: scannerController?.lastCaptureDiagnostic ?? "") { success, message in
+            isSavingPhoto = false
+            if success {
+                dismissPreview()
+            } else {
+                errorMessage = message ?? "保存失败"
+                showError = true
+            }
+        }
+    }
 
+    /// 把带水印照片存进相册（预览手动保存与复制模式自动保存共用）。
+    /// metadata/diagnostic 由调用方在拍照回来时快照传入：复制模式解锁连扫后
+    /// 下一单拍照会覆盖控制器里的这两项，不能等异步保存时再读。
+    private func savePhotoToLibrary(image: UIImage, metadata: [String: Any], diagnostic: String,
+                                    completion: @escaping (Bool, String?) -> Void) {
         PHPhotoLibrary.requestAuthorization { status in
             DispatchQueue.main.async {
                 guard status == .authorized || status == .limited else {
-                    isSavingPhoto = false
-                    errorMessage = "没有相册写入权限"
-                    showError = true
+                    completion(false, "没有相册写入权限")
                     return
                 }
 
@@ -1420,8 +1544,8 @@ struct ContentView: View {
                 // 同时把拍摄 EXIF（ISO/快门/焦距等）写回文件，相册照片信息里能看到，不进水印
                 let jpegData = jpegDataWithEXIF(image: image,
                                                 quality: SettingsManager.shared.photoQuality.jpegQuality,
-                                                metadata: scannerController?.lastPhotoMetadata ?? [:],
-                                                diagnostic: scannerController?.lastCaptureDiagnostic ?? "")
+                                                metadata: metadata,
+                                                diagnostic: diagnostic)
                 var tempURL: URL?
                 if let data = jpegData {
                     let url = FileManager.default.temporaryDirectory
@@ -1442,12 +1566,10 @@ struct ContentView: View {
                         try? FileManager.default.removeItem(at: url)
                     }
                     DispatchQueue.main.async {
-                        isSavingPhoto = false
                         if success {
-                            dismissPreview()
-                        } else if let error = error {
-                            errorMessage = "保存失败: \(error.localizedDescription)"
-                            showError = true
+                            completion(true, nil)
+                        } else {
+                            completion(false, "保存失败: \(error?.localizedDescription ?? "未知错误")")
                         }
                     }
                 }
@@ -1583,7 +1705,7 @@ struct ContentView: View {
             resumeScanningIfSafe()
             return
         }
-        // 扫描后复制车架号：相册识别同样先复制车架号，记录照常保存
+        // 扫描后复制车架号：先复制车架号，记录自动保存不记方向，不弹方向选择
         if settings.scanCopyOnly {
             UIPasteboard.general.string = normalized
         }
@@ -1592,8 +1714,13 @@ struct ContentView: View {
         if HistoryManager.shared.hasRecentRecord(content: normalized, within: 5) {
             UIPasteboard.general.string = normalized
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
-            showError(message: "刚记录过，未重复添加（已复制到剪贴板）")
-            resumeScanningIfSafe()
+            if settings.scanCopyOnly {
+                showCopyToast("刚记录过，未重复添加（已复制）", unlockAfter: source == .camera)
+                if source != .camera { resumeScanningIfSafe() }
+            } else {
+                showError(message: "刚记录过，未重复添加（已复制到剪贴板）")
+                resumeScanningIfSafe()
+            }
             return
         }
 
@@ -1608,7 +1735,11 @@ struct ContentView: View {
         lastScanSource = source
         UINotificationFeedbackGenerator().notificationOccurred(.success)
 
-        if source == .camera {
+        if settings.scanCopyOnly {
+            // 复制模式：不弹方向选择/预览，短暂提示后解锁连扫（相册来源直接恢复）
+            showCopyToast("已复制 \(normalized)", unlockAfter: source == .camera)
+            if source != .camera { resumeScanningIfSafe() }
+        } else if source == .camera {
             // 已经拍到照片，直接进出入库选择，不再另拍一张
             pendingDirectionRecordID = recordID
             pendingDirectionText = normalized
@@ -1784,12 +1915,12 @@ struct SettingsView: View {
                     settings.recognizeAnyCode ? "二维码、条形码都识别" : "仅识别 L 开头 17 位车架号")
             }
             Toggle(isOn: $settings.scanCopyOnly) {
-                row("扫描后复制车架号", "识别成功自动复制车架号到剪贴板，记录照常保存")
+                row("扫描后复制车架号", "识别成功复制车架号，不选方向直接连扫")
             }
         } header: {
             Text("识别规则")
         } footer: {
-            Text("关闭「识别任意二维码」后只识别以 L 开头的 17 位车架号，其他码静默忽略，不弹结果、不自动拍照。打开「扫描后复制车架号」后，识别成功自动把车架号复制到剪贴板，扫描数据记录照常保存，方向选择和拍照照常。")
+            Text("关闭「识别任意二维码」后只识别以 L 开头的 17 位车架号，其他码静默忽略，不弹结果、不自动拍照。打开「扫描后复制车架号」后，识别成功自动把车架号复制到剪贴板，记录自动保存（不记方向），不弹方向选择和照片预览，短暂提示后直接连扫下一辆；「扫描后拍照预览」开着时照片照常拍并自动保存到相册。")
         }
 
         Section {
@@ -1856,7 +1987,7 @@ struct SettingsView: View {
 
         Section {
             Toggle(isOn: $settings.autoSavePhoto) {
-                row("扫描后拍照预览", "识别成功即拍照，手动保存")
+                row("扫描后拍照预览", "识别成功即拍照，手动保存（复制模式下自动保存）")
             }
             Toggle(isOn: $settings.manualPhotoVIN) {
                 row("拍照添加车架号", "从剪贴板取车架号，确认后加进水印")
